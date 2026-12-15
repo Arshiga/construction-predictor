@@ -1,9 +1,18 @@
 import os
+import json
 import numpy as np
 import pandas as pd
 import joblib
-from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
-from sklearn.preprocessing import LabelEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import GradientBoostingRegressor, RandomForestClassifier
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_absolute_percentage_error,
+    roc_auc_score,
+    root_mean_squared_error,
+)
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 from xgboost import XGBRegressor
 
 
@@ -11,15 +20,29 @@ class CostDelayPredictor:
     """AI-powered predictor for construction cost and delays"""
 
     # Feature columns used for prediction
-    CATEGORICAL_FEATURES = ['project_type', 'location', 'material_quality',
-                           'complexity_level', 'weather_risk_zone',
-                           'soil_type', 'water_table_level', 'site_accessibility',
-                           'foundation_type', 'finishing_level', 'site_topography']
-    NUMERICAL_FEATURES = ['total_area_sqft', 'num_floors', 'num_workers',
-                         'planned_duration_days', 'contractor_experience_years',
-                         'distance_from_city_km', 'floor_height_ft',
-                         'num_bathrooms', 'electrical_load_kw']
+    NUMERICAL_FEATURES = [
+        'total_area_sqft', 'num_floors', 'num_workers',
+        'planned_duration_days', 'contractor_experience_years',
+        'distance_from_city_km', 'floor_height_ft',
+        'num_bathrooms', 'electrical_load_kw'
+    ]
     BOOLEAN_FEATURES = ['has_basement']
+
+    ORDINAL_FEATURES = [
+        'material_quality', 'complexity_level', 'weather_risk_zone',
+        'water_table_level', 'site_accessibility', 'finishing_level', 'site_topography'
+    ]
+    ORDINAL_CATEGORIES = [
+        ['economy', 'standard', 'premium'],
+        ['low', 'medium', 'high'],
+        ['low', 'moderate', 'high'],
+        ['deep', 'moderate', 'shallow', 'high'],
+        ['easy', 'moderate', 'difficult', 'remote'],
+        ['basic', 'standard', 'premium', 'luxury'],
+        ['flat', 'gentle_slope', 'steep_slope', 'hilly'],
+    ]
+    NOMINAL_FEATURES = ['project_type', 'location', 'soil_type', 'foundation_type']
+    CATEGORICAL_FEATURES = ORDINAL_FEATURES + NOMINAL_FEATURES
 
     # Minimum cost per sqft floors to prevent negative/unrealistic predictions
     MIN_COST_PER_SQFT = {
@@ -32,10 +55,12 @@ class CostDelayPredictor:
     def __init__(self, model_dir='trained_models'):
         self.model_dir = model_dir
         self.cost_model = None
+        self.cost_lower_model = None
+        self.cost_upper_model = None
         self.delay_model = None
         self.delay_prob_model = None
-        self.encoders = {}
-        self.scaler = None
+        self.preprocessor = None
+        self.metrics = {}
         self.is_loaded = False
 
         # Try to load existing models
@@ -44,22 +69,76 @@ class CostDelayPredictor:
     def _load_models(self):
         """Load pre-trained models if they exist"""
         cost_path = os.path.join(self.model_dir, 'cost_model.joblib')
+        lower_path = os.path.join(self.model_dir, 'cost_lower_model.joblib')
+        upper_path = os.path.join(self.model_dir, 'cost_upper_model.joblib')
         delay_path = os.path.join(self.model_dir, 'delay_model.joblib')
         delay_prob_path = os.path.join(self.model_dir, 'delay_prob_model.joblib')
-        encoders_path = os.path.join(self.model_dir, 'encoders.joblib')
-        scaler_path = os.path.join(self.model_dir, 'scaler.joblib')
+        prep_path = os.path.join(self.model_dir, 'preprocessor.joblib')
+        metrics_path = os.path.join(self.model_dir, 'metrics.json')
 
-        if all(os.path.exists(p) for p in [cost_path, delay_path, encoders_path, scaler_path]):
+        if all(os.path.exists(p) for p in [cost_path, delay_path, prep_path]):
             self.cost_model = joblib.load(cost_path)
             self.delay_model = joblib.load(delay_path)
-            self.encoders = joblib.load(encoders_path)
-            self.scaler = joblib.load(scaler_path)
+            self.preprocessor = joblib.load(prep_path)
+            if os.path.exists(lower_path):
+                self.cost_lower_model = joblib.load(lower_path)
+            if os.path.exists(upper_path):
+                self.cost_upper_model = joblib.load(upper_path)
             if os.path.exists(delay_prob_path):
                 self.delay_prob_model = joblib.load(delay_prob_path)
+            if os.path.exists(metrics_path):
+                with open(metrics_path, 'r') as f:
+                    self.metrics = json.load(f)
             self.is_loaded = True
             print("Models loaded successfully!")
         else:
             print("No pre-trained models found. Please train the models first.")
+
+    def _build_preprocessor(self) -> ColumnTransformer:
+        """Build ColumnTransformer for numerical, boolean, ordinal, and nominal features"""
+        num_bool_cols = self.NUMERICAL_FEATURES + self.BOOLEAN_FEATURES
+        return ColumnTransformer(
+            transformers=[
+                ('num_bool', StandardScaler(), num_bool_cols),
+                (
+                    'ordinal',
+                    OrdinalEncoder(
+                        categories=self.ORDINAL_CATEGORIES,
+                        handle_unknown='use_encoded_value',
+                        unknown_value=-1,
+                    ),
+                    self.ORDINAL_FEATURES,
+                ),
+                (
+                    'nominal',
+                    OneHotEncoder(handle_unknown='ignore', sparse_output=False),
+                    self.NOMINAL_FEATURES,
+                ),
+            ]
+        )
+
+    def _prepare_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Safely copy and standardize column types without mutating caller DataFrame"""
+        df = df.copy()
+        for col in self.NUMERICAL_FEATURES:
+            if col in df.columns:
+                df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0.0)
+            else:
+                df[col] = 0.0
+
+        for col in self.BOOLEAN_FEATURES:
+            if col in df.columns:
+                df[col] = df[col].fillna(False).astype(bool).astype(int)
+            else:
+                df[col] = 0
+
+        for col in self.ORDINAL_FEATURES + self.NOMINAL_FEATURES:
+            if col in df.columns:
+                df[col] = df[col].fillna('unknown').astype(str)
+            else:
+                df[col] = 'unknown'
+
+        return df
 
     def _get_cost_floor(self, project_data: dict) -> float:
         """Calculate minimum realistic cost based on project parameters"""
@@ -76,37 +155,15 @@ class CostDelayPredictor:
         return total_area * min_rate * floor_factor
 
     def _preprocess_features(self, data: dict) -> np.ndarray:
-        """Convert input data to feature array for prediction"""
-        features = []
+        """Convert input dictionary to transformed feature array for prediction"""
+        row = {col: data.get(col, 0) for col in self.NUMERICAL_FEATURES}
+        for col in self.BOOLEAN_FEATURES:
+            row[col] = int(bool(data.get(col, False)))
+        for col in self.ORDINAL_FEATURES + self.NOMINAL_FEATURES:
+            row[col] = str(data.get(col, 'unknown') or 'unknown')
 
-        # Process numerical features
-        for feat in self.NUMERICAL_FEATURES:
-            features.append(float(data.get(feat, 0)))
-
-        # Process boolean features
-        for feat in self.BOOLEAN_FEATURES:
-            features.append(1 if data.get(feat, False) else 0)
-
-        # Process categorical features
-        for feat in self.CATEGORICAL_FEATURES:
-            value = data.get(feat, 'unknown')
-            if feat in self.encoders:
-                try:
-                    encoded = self.encoders[feat].transform([value])[0]
-                except ValueError:
-                    # Handle unseen categories
-                    encoded = 0
-                features.append(encoded)
-            else:
-                features.append(0)
-
-        features = np.array(features).reshape(1, -1)
-
-        # Scale features
-        if self.scaler:
-            features = self.scaler.transform(features)
-
-        return features
+        df = self._prepare_dataframe(pd.DataFrame([row]))
+        return self.preprocessor.transform(df)
 
     def predict(self, project_data: dict) -> dict:
         """
@@ -132,18 +189,31 @@ class CostDelayPredictor:
         cost_floor = self._get_cost_floor(project_data)
         predicted_cost = max(predicted_cost, cost_floor)
 
-        # Calculate delay probability
+        # Calculate delay probability (guarded against zero planned duration)
         if self.delay_prob_model:
             delay_probability = float(self.delay_prob_model.predict_proba(features)[0][1])
         else:
             planned_days = max(1, project_data.get('planned_duration_days', 100))
             delay_probability = min(1.0, max(0.0, predicted_delay / planned_days))
-        # Ensure delay is non-negative
-        predicted_delay = max(0, predicted_delay)
+        feat/ml-pipeline-upgrade
 
-        # Calculate confidence intervals (using ensemble variance if available)
-        cost_std = predicted_cost * 0.15  # 15% standard deviation estimate
-        delay_std = max(5, predicted_delay * 0.2)  # 20% standard deviation estimate
+
+        master
+        # Ensure delay is non-negative
+        predicted_delay = max(0.0, predicted_delay)
+
+        # Calculate confidence intervals using quantile regressors when available
+        if self.cost_lower_model is not None and self.cost_upper_model is not None:
+            raw_lower = float(self.cost_lower_model.predict(features)[0])
+            raw_upper = float(self.cost_upper_model.predict(features)[0])
+            cost_lower_bound = max(cost_floor * 0.85, min(raw_lower, predicted_cost))
+            cost_upper_bound = max(predicted_cost, raw_upper)
+        else:
+            cost_std = predicted_cost * 0.15
+            cost_lower_bound = max(cost_floor * 0.85, predicted_cost - 1.96 * cost_std)
+            cost_upper_bound = predicted_cost + 1.96 * cost_std
+
+        delay_std = max(5, predicted_delay * 0.2)
 
         # Calculate risk score (0-100)
         risk_score = self._calculate_risk_score(
@@ -158,8 +228,8 @@ class CostDelayPredictor:
             'predicted_delay_days': round(predicted_delay, 1),
             'delay_probability': round(delay_probability, 3),
             'risk_score': round(risk_score, 1),
-            'cost_lower_bound': round(max(cost_floor * 0.85, predicted_cost - 1.96 * cost_std), 2),
-            'cost_upper_bound': round(predicted_cost + 1.96 * cost_std, 2),
+            'cost_lower_bound': round(cost_lower_bound, 2),
+            'cost_upper_bound': round(cost_upper_bound, 2),
             'delay_lower_bound': round(max(0, predicted_delay - 1.96 * delay_std), 1),
             'delay_upper_bound': round(predicted_delay + 1.96 * delay_std, 1),
             'risk_factors': risk_factors,
@@ -197,7 +267,6 @@ class CostDelayPredictor:
         complexity = data.get('complexity_level', 'medium')
         has_basement = data.get('has_basement', False)
         weather_risk = data.get('weather_risk_zone', 'moderate')
-        planned_duration = data.get('planned_duration_days', 180)
         num_workers = data.get('num_workers', 20)
         experience = data.get('contractor_experience_years', 5)
         soil_type = data.get('soil_type', 'normal')
@@ -211,7 +280,11 @@ class CostDelayPredictor:
         finishing_level = data.get('finishing_level', 'standard')
         topography = data.get('site_topography', 'flat')
 
+         feat/ml-pipeline-upgrade
+        # Calculate base cost (default fallback is ₹1,800/sqft)
+
         # Calculate base cost
+        master
         base_cost_sqft = base_costs.get(project_type, 1800)
         base_cost = total_area * base_cost_sqft
 
@@ -494,77 +567,119 @@ class CostDelayPredictor:
 
     def train(self, training_data: pd.DataFrame):
         """
-        Train the prediction models on historical data.
+        Evaluate models on an 80/20 validation split, then train production models
+        (including quantile regressors) on the full dataset.
 
         Args:
             training_data: DataFrame with historical project data including actual costs and delays
         """
         training_data = training_data.copy()
         print("Preparing training data...")
+        df = self._prepare_dataframe(training_data)
 
-        # Initialize encoders
-        for feat in self.CATEGORICAL_FEATURES:
-            self.encoders[feat] = LabelEncoder()
-            training_data[f'{feat}_encoded'] = self.encoders[feat].fit_transform(
-                training_data[feat].fillna('unknown')
-            )
-
-        # Prepare feature matrix
         feature_cols = (
-            self.NUMERICAL_FEATURES +
-            self.BOOLEAN_FEATURES +
-            [f'{feat}_encoded' for feat in self.CATEGORICAL_FEATURES]
+            self.NUMERICAL_FEATURES
+            + self.BOOLEAN_FEATURES
+            + self.ORDINAL_FEATURES
+            + self.NOMINAL_FEATURES
         )
 
-        X = training_data[feature_cols].values
-        y_cost = training_data['actual_cost'].values
-        y_delay = (training_data['actual_duration_days'] - training_data['planned_duration_days']).values
-
-        # Initialize and fit scaler
-        self.scaler = StandardScaler()
-        X_scaled = self.scaler.fit_transform(X)
-
-        # Train cost prediction model
-        print("Training cost prediction model...")
-        self.cost_model = XGBRegressor(
-            n_estimators=100,
-            max_depth=6,
-            learning_rate=0.1,
-            random_state=42
-        )
-        self.cost_model.fit(X_scaled, y_cost)
-
-        # Train delay prediction model
-        print("Training delay prediction model...")
-        self.delay_model = GradientBoostingRegressor(
-            n_estimators=100,
-            max_depth=5,
-            learning_rate=0.1,
-            random_state=42
-        )
-        self.delay_model.fit(X_scaled, y_delay)
-
-        # Train delay probability model (classification)
-        from sklearn.ensemble import RandomForestClassifier
+        X_df = df[feature_cols]
+        y_cost = df['actual_cost'].values
+        y_delay = (df['actual_duration_days'] - df['planned_duration_days']).values
         y_delay_binary = (y_delay > 0).astype(int)
-        self.delay_prob_model = RandomForestClassifier(
+
+        # 1. Evaluate on 80/20 holdout split
+        print("Evaluating models on 80/20 validation split...")
+        X_train, X_val, yc_train, yc_val, yd_train, yd_val, yb_train, yb_val = train_test_split(
+            X_df, y_cost, y_delay, y_delay_binary, test_size=0.2, random_state=42
+        )
+
+        val_preprocessor = self._build_preprocessor()
+        X_train_t = val_preprocessor.fit_transform(X_train)
+        X_val_t = val_preprocessor.transform(X_val)
+
+        val_cost_model = XGBRegressor(
+            n_estimators=100, max_depth=6, learning_rate=0.1, random_state=42
+        ).fit(X_train_t, yc_train)
+
+        val_delay_model = GradientBoostingRegressor(
+            n_estimators=100, max_depth=5, learning_rate=0.1, random_state=42
+        ).fit(X_train_t, yd_train)
+
+        val_prob_model = RandomForestClassifier(
+            n_estimators=100, max_depth=6, random_state=42
+        ).fit(X_train_t, yb_train)
+
+        cost_preds = val_cost_model.predict(X_val_t)
+        delay_preds = val_delay_model.predict(X_val_t)
+        prob_preds = val_prob_model.predict_proba(X_val_t)[:, 1]
+
+        self.metrics = {
+            'cost_mae': round(float(mean_absolute_error(yc_val, cost_preds)), 2),
+            'cost_rmse': round(float(root_mean_squared_error(yc_val, cost_preds)), 2),
+            'cost_mape': round(float(mean_absolute_percentage_error(yc_val, cost_preds)), 4),
+            'delay_mae': round(float(mean_absolute_error(yd_val, delay_preds)), 2),
+            'delay_rmse': round(float(root_mean_squared_error(yd_val, delay_preds)), 2),
+            'delay_roc_auc': (
+                round(float(roc_auc_score(yb_val, prob_preds)), 4)
+                if len(np.unique(yb_val)) > 1
+                else None
+            ),
+        }
+        print("Validation Metrics:", self.metrics)
+
+        # 2. Fit final production preprocessor and models on full dataset
+        print("Training production models on full dataset...")
+        self.preprocessor = self._build_preprocessor()
+        X_full = self.preprocessor.fit_transform(X_df)
+
+        self.cost_model = XGBRegressor(
+            n_estimators=100, max_depth=6, learning_rate=0.1, random_state=42
+        ).fit(X_full, y_cost)
+
+        # Quantile regression models for dynamic 10th/90th percentile cost bounds
+        self.cost_lower_model = XGBRegressor(
+            objective='reg:quantileerror',
+            quantile_alpha=0.10,
             n_estimators=100,
             max_depth=6,
-            random_state=42
-        )
-        self.delay_prob_model.fit(X_scaled, y_delay_binary)
+            learning_rate=0.1,
+            random_state=42,
+        ).fit(X_full, y_cost)
 
-        # Save models
+        self.cost_upper_model = XGBRegressor(
+            objective='reg:quantileerror',
+            quantile_alpha=0.90,
+            n_estimators=100,
+            max_depth=6,
+            learning_rate=0.1,
+            random_state=42,
+        ).fit(X_full, y_cost)
+
+        self.delay_model = GradientBoostingRegressor(
+            n_estimators=100, max_depth=5, learning_rate=0.1, random_state=42
+        ).fit(X_full, y_delay)
+
+        self.delay_prob_model = RandomForestClassifier(
+            n_estimators=100, max_depth=6, random_state=42
+        ).fit(X_full, y_delay_binary)
+
+        # Save models and metrics
         self._save_models()
         self.is_loaded = True
-        print("Training complete! Models saved.")
+        print("Training complete! Models and metrics saved.")
 
     def _save_models(self):
-        """Save trained models to disk"""
+        """Save trained models, preprocessor, and metrics to disk"""
         os.makedirs(self.model_dir, exist_ok=True)
 
         joblib.dump(self.cost_model, os.path.join(self.model_dir, 'cost_model.joblib'))
+        joblib.dump(self.cost_lower_model, os.path.join(self.model_dir, 'cost_lower_model.joblib'))
+        joblib.dump(self.cost_upper_model, os.path.join(self.model_dir, 'cost_upper_model.joblib'))
         joblib.dump(self.delay_model, os.path.join(self.model_dir, 'delay_model.joblib'))
         joblib.dump(self.delay_prob_model, os.path.join(self.model_dir, 'delay_prob_model.joblib'))
-        joblib.dump(self.encoders, os.path.join(self.model_dir, 'encoders.joblib'))
-        joblib.dump(self.scaler, os.path.join(self.model_dir, 'scaler.joblib'))
+        joblib.dump(self.preprocessor, os.path.join(self.model_dir, 'preprocessor.joblib'))
+
+        with open(os.path.join(self.model_dir, 'metrics.json'), 'w') as f:
+            json.dump(self.metrics, f, indent=2)
