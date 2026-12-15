@@ -101,6 +101,7 @@ def test_multi_tenant_isolation_and_auth(tmp_path):
         'company_name': 'Alpha Infra',
     })
     assert reg_a.status_code == 201
+    assert reg_a.get_json()['user']['plan'] == 'beta_free'
 
     # User A creates a project with HTML payload in name (should be escaped)
     proj_resp = client_a.post('/api/projects', json={
@@ -180,3 +181,18 @@ def test_db_backed_rates_and_admin_update(tmp_path):
     # Admin marks alert read
     mark_resp = client.post(f"/api/rates/alerts/{alerts[0]['id']}/read")
     assert mark_resp.status_code == 200
+
+
+def test_legal_pages_and_modular_index(tmp_path):
+    app = _make_test_app(tmp_path)
+    client = app.test_client()
+
+    for path in ['/terms', '/privacy', '/disclaimer']:
+        resp = client.get(path)
+        assert resp.status_code == 200
+
+    index_resp = client.get('/')
+    assert index_resp.status_code == 200
+    body = index_resp.get_data(as_text=True)
+    assert 'static/js/modules/core.js' in body
+    assert 'static/js/main.js' not in body

@@ -51,3 +51,9 @@ class Config:
 
     # Logging
     LOG_LEVEL = os.environ.get('LOG_LEVEL', 'INFO').upper()
+
+    # Billing / Razorpay readiness (disabled during Free Beta)
+    BILLING_ENABLED = os.environ.get('BILLING_ENABLED', 'false').lower() == 'true'
+    RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '').strip()
+    RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '').strip()
+    RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '').strip()

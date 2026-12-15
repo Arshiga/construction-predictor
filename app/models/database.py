@@ -17,6 +17,9 @@ class User(db.Model):
     company_name = db.Column(db.String(200), nullable=True)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(20), nullable=False, default='user')  # user | admin
+    plan = db.Column(db.String(40), nullable=False, default='beta_free')  # beta_free | pro_monthly | enterprise
+    subscription_status = db.Column(db.String(30), nullable=False, default='active')
+    razorpay_customer_id = db.Column(db.String(100), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, default=utcnow)
     last_login_at = db.Column(db.DateTime, nullable=True)
@@ -37,6 +40,8 @@ class User(db.Model):
             'full_name': self.full_name,
             'company_name': self.company_name,
             'role': self.role,
+            'plan': self.plan,
+            'subscription_status': self.subscription_status,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'last_login_at': self.last_login_at.isoformat() if self.last_login_at else None,
         }
