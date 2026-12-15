@@ -8,14 +8,14 @@ class PriceReport(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     material_name = db.Column(db.String(100), nullable=False)
-    material_category = db.Column(db.String(50), nullable=False)  # cement, steel, sand, bricks, etc.
+    material_category = db.Column(db.String(50), nullable=False)
     price = db.Column(db.Float, nullable=False)
-    unit = db.Column(db.String(30), nullable=False)  # per bag, per kg, per cum, etc.
+    unit = db.Column(db.String(30), nullable=False)
     city = db.Column(db.String(100), nullable=False)
     region = db.Column(db.String(50), nullable=False)
     brand = db.Column(db.String(100), nullable=True)
     reporter_name = db.Column(db.String(100), nullable=True)
-    reporter_type = db.Column(db.String(50), nullable=True)  # contractor, dealer, engineer, homeowner
+    reporter_type = db.Column(db.String(50), nullable=True)
     notes = db.Column(db.String(500), nullable=True)
     verified = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -67,22 +67,34 @@ class PriceReport(db.Model):
 
 
 class Project(db.Model):
-    """Model for construction projects"""
+    """Model for construction projects (synced with all 21 ML model features)"""
     __tablename__ = 'projects'
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(200), nullable=False)
-    project_type = db.Column(db.String(50), nullable=False)  # residential, commercial, industrial, infrastructure
+    project_type = db.Column(db.String(50), nullable=False)
     location = db.Column(db.String(100), nullable=False)
     total_area_sqft = db.Column(db.Float, nullable=False)
     num_floors = db.Column(db.Integer, default=1)
     num_workers = db.Column(db.Integer, nullable=False)
     planned_duration_days = db.Column(db.Integer, nullable=False)
-    material_quality = db.Column(db.String(20), default='standard')  # economy, standard, premium
-    complexity_level = db.Column(db.String(20), default='medium')  # low, medium, high
+    material_quality = db.Column(db.String(20), default='standard')
+    complexity_level = db.Column(db.String(20), default='medium')
     has_basement = db.Column(db.Boolean, default=False)
-    weather_risk_zone = db.Column(db.String(20), default='moderate')  # low, moderate, high
+    weather_risk_zone = db.Column(db.String(20), default='moderate')
     contractor_experience_years = db.Column(db.Integer, default=5)
+
+    # Site and engineering features synced with CostDelayPredictor
+    soil_type = db.Column(db.String(30), default='normal')
+    water_table_level = db.Column(db.String(30), default='deep')
+    site_accessibility = db.Column(db.String(30), default='easy')
+    foundation_type = db.Column(db.String(30), default='isolated')
+    finishing_level = db.Column(db.String(30), default='standard')
+    site_topography = db.Column(db.String(30), default='flat')
+    distance_from_city_km = db.Column(db.Float, default=5.0)
+    floor_height_ft = db.Column(db.Float, default=10.0)
+    num_bathrooms = db.Column(db.Integer, default=2)
+    electrical_load_kw = db.Column(db.Float, default=10.0)
 
     # Actual values (filled after project completion)
     actual_cost = db.Column(db.Float, nullable=True)
@@ -110,6 +122,16 @@ class Project(db.Model):
             'has_basement': self.has_basement,
             'weather_risk_zone': self.weather_risk_zone,
             'contractor_experience_years': self.contractor_experience_years,
+            'soil_type': self.soil_type,
+            'water_table_level': self.water_table_level,
+            'site_accessibility': self.site_accessibility,
+            'foundation_type': self.foundation_type,
+            'finishing_level': self.finishing_level,
+            'site_topography': self.site_topography,
+            'distance_from_city_km': self.distance_from_city_km,
+            'floor_height_ft': self.floor_height_ft,
+            'num_bathrooms': self.num_bathrooms,
+            'electrical_load_kw': self.electrical_load_kw,
             'actual_cost': self.actual_cost,
             'actual_duration_days': self.actual_duration_days,
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -123,22 +145,16 @@ class Prediction(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     project_id = db.Column(db.Integer, db.ForeignKey('projects.id'), nullable=True)
 
-    # Prediction inputs (snapshot at prediction time)
     input_data = db.Column(db.JSON, nullable=False)
-
-    # Predictions
     predicted_cost = db.Column(db.Float, nullable=False)
     predicted_delay_days = db.Column(db.Float, nullable=False)
-    delay_probability = db.Column(db.Float, nullable=False)  # 0-1 probability of any delay
-    risk_score = db.Column(db.Float, nullable=False)  # Combined risk score 0-100
+    delay_probability = db.Column(db.Float, nullable=False)
+    risk_score = db.Column(db.Float, nullable=False)
 
-    # Confidence intervals
     cost_lower_bound = db.Column(db.Float)
     cost_upper_bound = db.Column(db.Float)
     delay_lower_bound = db.Column(db.Float)
     delay_upper_bound = db.Column(db.Float)
-
-    # Risk factors identified
     risk_factors = db.Column(db.JSON)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
