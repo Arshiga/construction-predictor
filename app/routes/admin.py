@@ -1,5 +1,7 @@
+import hmac
 import logging
 from flask import Blueprint, request, jsonify, render_template, session, redirect, url_for
+from werkzeug.security import check_password_hash
 from app import db, limiter
 from app.models.database import Feedback, Prediction
 from functools import wraps
@@ -8,10 +10,20 @@ import os
 bp = Blueprint('admin', __name__, url_prefix='/admin')
 logger = logging.getLogger(__name__)
 
-# Issue #1: No default password — MUST be set via environment variable
 ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
-if not ADMIN_PASSWORD:
-    logger.warning("ADMIN_PASSWORD not set! Admin panel will be inaccessible. Set the ADMIN_PASSWORD environment variable.")
+ADMIN_PASSWORD_HASH = os.environ.get('ADMIN_PASSWORD_HASH')
+if not ADMIN_PASSWORD and not ADMIN_PASSWORD_HASH:
+    logger.warning("Neither ADMIN_PASSWORD nor ADMIN_PASSWORD_HASH is set; admin routes are disabled.")
+
+
+def _verify_admin_password(candidate: str) -> bool:
+    if not isinstance(candidate, str) or not candidate:
+        return False
+    if ADMIN_PASSWORD_HASH:
+        return check_password_hash(ADMIN_PASSWORD_HASH, candidate)
+    if ADMIN_PASSWORD:
+        return hmac.compare_digest(candidate, ADMIN_PASSWORD)
+    return False
 
 
 def admin_required(f):
@@ -42,11 +54,11 @@ def login():
     if not data or 'password' not in data:
         return jsonify({'error': 'Password required'}), 400
 
-    if not ADMIN_PASSWORD:
-        logger.error("Admin login attempted but ADMIN_PASSWORD is not configured")
+    if not ADMIN_PASSWORD and not ADMIN_PASSWORD_HASH:
+        logger.error("Admin login attempted but ADMIN_PASSWORD/ADMIN_PASSWORD_HASH is not configured")
         return jsonify({'error': 'Admin panel is not configured. Contact system administrator.'}), 503
 
-    if data['password'] == ADMIN_PASSWORD:
+    if _verify_admin_password(data['password']):
         session['admin_logged_in'] = True
         session.permanent = True  # Issue #12: Enable session timeout
         logger.info(f"Admin login successful from {request.remote_addr}")

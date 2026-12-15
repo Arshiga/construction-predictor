@@ -3,6 +3,7 @@ import logging
 from flask import Blueprint, request, jsonify
 from app import db, limiter
 from app.models.database import PriceReport
+from app.routes.admin import admin_required
 
 logger = logging.getLogger(__name__)
 from app.services.material_rates import material_rate_service
@@ -82,6 +83,7 @@ def get_material_rate(material_id):
 
 
 @bp.route('/materials/<material_id>', methods=['PUT'])
+@admin_required
 def update_material_rate(material_id):
     """
     Update a material rate.
@@ -144,6 +146,7 @@ def get_alerts():
 
 
 @bp.route('/alerts/<alert_id>/read', methods=['POST'])
+@admin_required
 def mark_alert_read(alert_id):
     """Mark an alert as read"""
     material_rate_service.mark_alert_read(alert_id)
@@ -194,9 +197,9 @@ def get_live_prices():
         prices = live_price_service.get_live_prices(region, force_refresh)
         return jsonify(prices), 200
     except Exception as e:
+        logger.error("Failed to fetch live prices: %s", e)
         return jsonify({
             'success': False,
-            'error': str(e),
             'message': 'Failed to fetch live prices. Using cached data.'
         }), 500
 

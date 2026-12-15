@@ -2910,6 +2910,11 @@ async function saveNewRate() {
             body: JSON.stringify({ rate: newRate })
         });
 
+        if (response.status === 401) {
+            alert('Admin login required to modify material rates. Please sign in at /admin/login.');
+            return;
+        }
+
         const result = await response.json();
 
         if (result.success) {
@@ -2920,7 +2925,7 @@ async function saveNewRate() {
                 alert(`Price Alert: Rate changed by ${result.alert.change_percent}%`);
             }
         } else {
-            alert('Failed to update rate');
+            alert(result.error || 'Failed to update rate');
         }
     } catch (error) {
         console.error('Error updating rate:', error);

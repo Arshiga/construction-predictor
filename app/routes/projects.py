@@ -1,3 +1,4 @@
+import html
 import logging
 from flask import Blueprint, request, jsonify, session
 from app import db, limiter
@@ -86,18 +87,18 @@ def create_project():
         return jsonify({'error': 'Validation failed', 'details': errors}), 400
 
     project = Project(
-        name=data['name'][:200],  # Limit name length
+        name=html.escape(str(data['name']).strip()[:200]),
         project_type=data['project_type'],
-        location=data.get('location', 'Unknown')[:200],
-        total_area_sqft=data['total_area_sqft'],
-        num_floors=data.get('num_floors', 1),
-        num_workers=data['num_workers'],
-        planned_duration_days=data['planned_duration_days'],
+        location=html.escape(str(data.get('location', 'Unknown')).strip()[:200]),
+        total_area_sqft=area,
+        num_floors=max(1, int(data.get('num_floors', 1))),
+        num_workers=workers,
+        planned_duration_days=days,
         material_quality=data.get('material_quality', 'standard'),
         complexity_level=data.get('complexity_level', 'medium'),
-        has_basement=data.get('has_basement', False),
+        has_basement=bool(data.get('has_basement', False)),
         weather_risk_zone=data.get('weather_risk_zone', 'moderate'),
-        contractor_experience_years=data.get('contractor_experience_years', 5)
+        contractor_experience_years=max(0, int(data.get('contractor_experience_years', 5)))
     )
 
     db.session.add(project)

@@ -13,34 +13,39 @@ db = SQLAlchemy()
 migrate = Migrate()
 limiter = Limiter(key_func=get_remote_address, default_limits=["200 per hour"])
 
-# Get the base directory (parent of app folder)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def create_app(config_class=Config):
-    app = Flask(__name__,
-                template_folder=os.path.join(BASE_DIR, 'templates'),
-                static_folder=os.path.join(BASE_DIR, 'static'))
+def create_app(config_class=Config, config_overrides=None):
+    app = Flask(
+        __name__,
+        template_folder=os.path.join(BASE_DIR, 'templates'),
+        static_folder=os.path.join(BASE_DIR, 'static'),
+    )
     app.config.from_object(config_class)
+    if config_overrides:
+        app.config.update(config_overrides)
 
-    # Issue #9: Configure proper logging
     log_level = getattr(logging, app.config.get('LOG_LEVEL', 'INFO'), logging.INFO)
     logging.basicConfig(
         level=log_level,
         format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
+        datefmt='%Y-%m-%d %H:%M:%S',
     )
     app.logger.setLevel(log_level)
 
-    # Issue #3: CORS — restrict origins in production
+    is_production = app.config.get('IS_PRODUCTION', False)
     allowed_origins = app.config.get('ALLOWED_ORIGINS', '')
     if allowed_origins:
         origins = [o.strip() for o in allowed_origins.split(',') if o.strip()]
+    elif is_production:
+        origins = []
+        app.logger.warning("ALLOWED_ORIGINS is not set in production; cross-origin API requests are disabled.")
     else:
-        origins = "*"  # Allow all in development only
-    CORS(app, resources={r"/api/*": {"origins": origins}})
+        origins = ['http://localhost:5000', 'http://127.0.0.1:5000']
 
-    # Issue #12: Session timeout — make sessions permanent with expiry
+    CORS(app, resources={r"/api/*": {"origins": origins}}, supports_credentials=True)
+
     app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(
         seconds=app.config.get('PERMANENT_SESSION_LIFETIME', 1800)
     )
@@ -49,21 +54,20 @@ def create_app(config_class=Config):
     def make_session_permanent():
         session.permanent = True
 
-    # Issue #18: Security headers
     @app.after_request
     def set_security_headers(response):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['X-Frame-Options'] = 'SAMEORIGIN'
-        response.headers['X-XSS-Protection'] = '1; mode=block'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+        if is_production:
+            response.headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'
         return response
 
     db.init_app(app)
     migrate.init_app(app, db)
     limiter.init_app(app)
 
-    from app.routes import predictions, projects, rates
-    from app.routes import admin
+    from app.routes import predictions, projects, rates, admin
     app.register_blueprint(predictions.bp)
     app.register_blueprint(projects.bp)
     app.register_blueprint(rates.bp)
@@ -75,5 +79,5 @@ def create_app(config_class=Config):
     with app.app_context():
         db.create_all()
 
-    app.logger.info("Application started successfully")
+    app.logger.info("Application started (env=%s)", app.config.get('ENVIRONMENT', 'development'))
     return app

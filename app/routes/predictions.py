@@ -373,10 +373,19 @@ def govt_estimate():
         estimate['scheme_name'] = sanitize_string(data.get('scheme_name', '')) or ''
         estimate['location'] = sanitize_string(data.get('location', '')) or ''
 
+        sanitized_input = {
+            **data,
+            'work_name': estimate['work_name'],
+            'tender_number': estimate['tender_number'],
+            'department': estimate['department'],
+            'scheme_name': estimate['scheme_name'],
+            'location': estimate['location'],
+        }
+
         # Save to database
         prediction = Prediction(
             project_id=data.get('project_id'),
-            input_data=data,
+            input_data=sanitized_input,
             predicted_cost=estimate['grand_total'],
             predicted_delay_days=0,
             delay_probability=0,

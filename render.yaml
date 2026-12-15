@@ -2,11 +2,20 @@ services:
   - type: web
     name: construction-predictor
     runtime: python
-    plan: free
-    buildCommand: pip install -r requirements.txt
+    plan: starter
+    buildCommand: bash build.sh
     startCommand: gunicorn run:app --config gunicorn_config.py
+    healthCheckPath: /health
     envVars:
+      - key: FLASK_ENV
+        value: production
       - key: SECRET_KEY
         generateValue: true
       - key: PYTHON_VERSION
         value: "3.11.0"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: DATABASE_URL
+        sync: false
