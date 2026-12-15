@@ -195,7 +195,10 @@ class CostDelayPredictor:
         else:
             planned_days = max(1, project_data.get('planned_duration_days', 100))
             delay_probability = min(1.0, max(0.0, predicted_delay / planned_days))
+        feat/ml-pipeline-upgrade
 
+
+        master
         # Ensure delay is non-negative
         predicted_delay = max(0.0, predicted_delay)
 
@@ -277,7 +280,11 @@ class CostDelayPredictor:
         finishing_level = data.get('finishing_level', 'standard')
         topography = data.get('site_topography', 'flat')
 
+         feat/ml-pipeline-upgrade
         # Calculate base cost (default fallback is ₹1,800/sqft)
+
+        # Calculate base cost
+        master
         base_cost_sqft = base_costs.get(project_type, 1800)
         base_cost = total_area * base_cost_sqft
 
@@ -566,6 +573,7 @@ class CostDelayPredictor:
         Args:
             training_data: DataFrame with historical project data including actual costs and delays
         """
+        training_data = training_data.copy()
         print("Preparing training data...")
         df = self._prepare_dataframe(training_data)
 
