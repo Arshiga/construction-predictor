@@ -28,6 +28,11 @@
                         <option value="ta" style="color:#333;">தமிழ் (Tamil)</option>
                     </select>
                 </div>
+                <div id="auth-header-controls" class="auth-header-controls">
+                    <button type="button" class="auth-pill-btn" onclick="openAuthModal('login')">
+                        <i class="fas fa-user-circle"></i> Sign In
+                    </button>
+                </div>
             </div>
             <div class="header-stats" id="header-stats">
                 <div class="stat-item">
@@ -1989,6 +1994,47 @@
                     <i class="fas fa-file-pdf"></i> Generate PDF
                 </button>
             </div>
+        </div>
+    </div>
+
+    <!-- Account Auth Modal -->
+    <div id="auth-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="auth-modal-title"><i class="fas fa-user-shield"></i> Sign In to Your Workspace</h3>
+                <button class="close-modal" onclick="closeAuthModal()">&times;</button>
+            </div>
+            <form id="auth-form" onsubmit="handleAuthSubmit(event)">
+                <div class="modal-body">
+                    <div class="auth-tabs">
+                        <button type="button" class="auth-tab-btn active" id="auth-tab-login" onclick="switchAuthTab('login')">Sign In</button>
+                        <button type="button" class="auth-tab-btn" id="auth-tab-register" onclick="switchAuthTab('register')">Create Account</button>
+                    </div>
+                    <div id="auth-error-msg" class="auth-error-msg hidden"></div>
+                    <div id="auth-register-fields" class="hidden">
+                        <div class="form-group">
+                            <label for="auth-full-name"><i class="fas fa-user"></i> Full Name</label>
+                            <input type="text" id="auth-full-name" placeholder="e.g., Rajesh Kumar" maxlength="120">
+                        </div>
+                        <div class="form-group">
+                            <label for="auth-company-name"><i class="fas fa-building"></i> Company / Firm Name (Optional)</label>
+                            <input type="text" id="auth-company-name" placeholder="e.g., Kumar Infra Contractors" maxlength="200">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="auth-email"><i class="fas fa-envelope"></i> Email Address</label>
+                        <input type="email" id="auth-email" placeholder="you@company.com" required maxlength="255">
+                    </div>
+                    <div class="form-group">
+                        <label for="auth-password"><i class="fas fa-lock"></i> Password</label>
+                        <input type="password" id="auth-password" placeholder="Minimum 8 characters" required minlength="8" maxlength="128">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="closeAuthModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="auth-submit-btn">Sign In</button>
+                </div>
+            </form>
         </div>
     </div>
 

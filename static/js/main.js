@@ -1,6 +1,160 @@
 // API Base URL
 const API_BASE = '/api';
 
+// Authenticated user state
+let currentUser = null;
+let authModalMode = 'login';
+
+function escapeHtml(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+async function loadAuthState() {
+    try {
+        const res = await fetch(`${API_BASE}/auth/me`);
+        if (res.ok) {
+            const data = await res.json();
+            currentUser = data.authenticated ? data.user : null;
+        }
+    } catch (e) {
+        currentUser = null;
+    }
+    renderAuthHeader();
+}
+
+function renderAuthHeader() {
+    const container = document.getElementById('auth-header-controls');
+    if (!container) return;
+
+    if (currentUser) {
+        const label = escapeHtml(currentUser.company_name || currentUser.full_name || currentUser.email);
+        container.innerHTML = `
+            <span class="auth-user-badge"><i class="fas fa-user-check"></i> ${label}</span>
+            <button type="button" class="auth-pill-btn" onclick="logoutUser()">
+                <i class="fas fa-sign-out-alt"></i> Sign Out
+            </button>
+        `;
+        const pdfCompany = document.getElementById('pdf-company-name');
+        if (pdfCompany && !pdfCompany.value && currentUser.company_name) {
+            pdfCompany.value = currentUser.company_name;
+        }
+    } else {
+        container.innerHTML = `
+            <button type="button" class="auth-pill-btn" onclick="openAuthModal('login')">
+                <i class="fas fa-user-circle"></i> Sign In
+            </button>
+        `;
+    }
+}
+
+function openAuthModal(mode = 'login') {
+    const modal = document.getElementById('auth-modal');
+    if (!modal) return;
+    switchAuthTab(mode);
+    const errEl = document.getElementById('auth-error-msg');
+    if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+    }
+    modal.classList.remove('hidden');
+}
+
+function closeAuthModal() {
+    const modal = document.getElementById('auth-modal');
+    if (modal) modal.classList.add('hidden');
+}
+
+function switchAuthTab(mode) {
+    authModalMode = mode === 'register' ? 'register' : 'login';
+    const loginTab = document.getElementById('auth-tab-login');
+    const regTab = document.getElementById('auth-tab-register');
+    const regFields = document.getElementById('auth-register-fields');
+    const submitBtn = document.getElementById('auth-submit-btn');
+    const titleEl = document.getElementById('auth-modal-title');
+    const fullNameInput = document.getElementById('auth-full-name');
+
+    if (authModalMode === 'register') {
+        loginTab?.classList.remove('active');
+        regTab?.classList.add('active');
+        regFields?.classList.remove('hidden');
+        if (fullNameInput) fullNameInput.required = true;
+        if (submitBtn) submitBtn.textContent = 'Create Account';
+        if (titleEl) titleEl.innerHTML = '<i class="fas fa-user-plus"></i> Create Contractor Account';
+    } else {
+        loginTab?.classList.add('active');
+        regTab?.classList.remove('active');
+        regFields?.classList.add('hidden');
+        if (fullNameInput) fullNameInput.required = false;
+        if (submitBtn) submitBtn.textContent = 'Sign In';
+        if (titleEl) titleEl.innerHTML = '<i class="fas fa-user-shield"></i> Sign In to Your Workspace';
+    }
+}
+
+async function handleAuthSubmit(event) {
+    event.preventDefault();
+    const errEl = document.getElementById('auth-error-msg');
+    const submitBtn = document.getElementById('auth-submit-btn');
+    const email = document.getElementById('auth-email').value.trim();
+    const password = document.getElementById('auth-password').value;
+
+    const payload = { email, password };
+    if (authModalMode === 'register') {
+        payload.full_name = document.getElementById('auth-full-name').value.trim();
+        payload.company_name = document.getElementById('auth-company-name').value.trim();
+    }
+
+    if (errEl) errEl.classList.add('hidden');
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+        const res = await fetch(`${API_BASE}/auth/${authModalMode}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            if (errEl) {
+                errEl.textContent = data.error || 'Authentication failed';
+                errEl.classList.remove('hidden');
+            }
+            return;
+        }
+        currentUser = data.user;
+        renderAuthHeader();
+        closeAuthModal();
+        loadDashboard();
+        if (document.getElementById('projects')?.classList.contains('active')) loadProjects();
+        if (document.getElementById('history')?.classList.contains('active')) loadHistory();
+    } catch (e) {
+        if (errEl) {
+            errEl.textContent = 'Connection error. Please try again.';
+            errEl.classList.remove('hidden');
+        }
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
+    }
+}
+
+async function logoutUser() {
+    try {
+        await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
+    } catch (e) {
+        // Ignore network errors on logout
+    }
+    currentUser = null;
+    renderAuthHeader();
+    loadDashboard();
+    if (document.getElementById('projects')?.classList.contains('active')) loadProjects();
+    if (document.getElementById('history')?.classList.contains('active')) loadHistory();
+}
+
 // Chart instances storage
 let chartInstances = {};
 
@@ -1385,6 +1539,10 @@ if (createProjectForm) {
                 body: JSON.stringify(data)
             });
 
+            if (response.status === 401) {
+                openAuthModal('login');
+                return;
+            }
             if (!response.ok) throw new Error('Failed to create project');
 
             newProjectForm.classList.add('hidden');
@@ -1399,11 +1557,22 @@ if (createProjectForm) {
 
 // Load Projects
 async function loadProjects() {
+    const projectsList = document.getElementById('projects-list');
     try {
         const response = await fetch(`${API_BASE}/projects`);
+        if (response.status === 401) {
+            projectsList.innerHTML = `
+                <div class="empty-state" style="grid-column: 1 / -1;">
+                    <p>Sign in or create a free account to save and track your construction projects.</p>
+                    <button type="button" class="btn btn-primary" style="margin-top: 12px;" onclick="openAuthModal('login')">
+                        <i class="fas fa-user-circle"></i> Sign In / Create Account
+                    </button>
+                </div>
+            `;
+            return;
+        }
         const projects = await response.json();
 
-        const projectsList = document.getElementById('projects-list');
         projectsList.innerHTML = '';
 
         if (projects.length === 0) {
@@ -1414,13 +1583,13 @@ async function loadProjects() {
         projects.forEach(project => {
             projectsList.innerHTML += `
                 <div class="project-card">
-                    <h3>${project.name}</h3>
-                    <span class="project-type">${project.project_type}</span>
+                    <h3>${escapeHtml(project.name)}</h3>
+                    <span class="project-type">${escapeHtml(project.project_type)}</span>
                     <div class="project-details">
-                        <span><i class="fas fa-ruler-combined"></i> <strong>Area:</strong> ${project.total_area_sqft.toLocaleString()} sqft</span>
-                        <span><i class="fas fa-users"></i> <strong>Workers:</strong> ${project.num_workers}</span>
-                        <span><i class="fas fa-calendar-alt"></i> <strong>Duration:</strong> ${project.planned_duration_days} days</span>
-                        <span><i class="fas fa-map-marker-alt"></i> <strong>Location:</strong> ${project.location || 'Not specified'}</span>
+                        <span><i class="fas fa-ruler-combined"></i> <strong>Area:</strong> ${Number(project.total_area_sqft).toLocaleString()} sqft</span>
+                        <span><i class="fas fa-users"></i> <strong>Workers:</strong> ${Number(project.num_workers)}</span>
+                        <span><i class="fas fa-calendar-alt"></i> <strong>Duration:</strong> ${Number(project.planned_duration_days)} days</span>
+                        <span><i class="fas fa-map-marker-alt"></i> <strong>Location:</strong> ${escapeHtml(project.location) || 'Not specified'}</span>
                         <span><i class="fas fa-clock"></i> <strong>Created:</strong> ${new Date(project.created_at).toLocaleDateString()}</span>
                     </div>
                     <div class="project-actions">
@@ -2781,7 +2950,11 @@ async function loadPriceAlerts() {
 // Mark alert as read
 async function markAlertRead(alertId) {
     try {
-        await fetch(`${API_BASE}/rates/alerts/${alertId}/read`, { method: 'POST' });
+        const res = await fetch(`${API_BASE}/rates/alerts/${alertId}/read`, { method: 'POST' });
+        if (res.status === 401) {
+            alert('Admin login required to dismiss price alerts.');
+            return;
+        }
         loadPriceAlerts();
     } catch (error) {
         console.error('Error marking alert read:', error);
@@ -3079,13 +3252,14 @@ function getTimeAgo(date) {
 }
 
 // Initialize
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     // Initialize language (Hindi/Tamil/English)
     if (typeof initLanguage === 'function') {
         initLanguage();
     }
 
-    // Load dashboard on start
+    // Load authenticated user session then dashboard
+    await loadAuthState();
     loadDashboard();
 
     // Load rates when tab is clicked

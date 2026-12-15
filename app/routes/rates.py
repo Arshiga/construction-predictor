@@ -1,14 +1,16 @@
 # API Routes for Live Material Rates & Crowdsourced Prices
+import html
 import logging
 from flask import Blueprint, request, jsonify
 from app import db, limiter
 from app.models.database import PriceReport
 from app.routes.admin import admin_required
+from app.routes.auth import get_current_user
 
 logger = logging.getLogger(__name__)
 from app.services.material_rates import material_rate_service
 from app.services.live_prices import live_price_service
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 bp = Blueprint('rates', __name__, url_prefix='/api/rates')
 
@@ -283,17 +285,19 @@ def report_price():
     category = data['material_category'].lower()
     unit = MATERIAL_UNITS.get(category, 'per unit')
 
+    user = get_current_user()
     report = PriceReport(
-        material_name=data['material_name'].strip(),
+        user_id=user.id if user else None,
+        material_name=html.escape(data['material_name'].strip()[:100]),
         material_category=category,
         price=price,
         unit=unit,
-        city=city,
+        city=html.escape(city[:100]),
         region=region,
-        brand=data.get('brand', '').strip() or None,
-        reporter_name=data.get('reporter_name', '').strip() or None,
-        reporter_type=data.get('reporter_type', '').strip() or None,
-        notes=data.get('notes', '').strip() or None,
+        brand=html.escape(data.get('brand', '').strip()[:100]) or None,
+        reporter_name=html.escape(data.get('reporter_name', '').strip()[:100]) or None,
+        reporter_type=html.escape(data.get('reporter_type', '').strip()[:50]) or None,
+        notes=html.escape(data.get('notes', '').strip()[:500]) or None,
     )
 
     db.session.add(report)
@@ -324,7 +328,7 @@ def get_crowdsourced_prices():
     except (ValueError, TypeError):
         days = 30
 
-    cutoff = datetime.utcnow() - timedelta(days=days)
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     query = PriceReport.query.filter(PriceReport.created_at >= cutoff)
 
     if city:
@@ -398,7 +402,7 @@ def get_crowdsourced_stats():
     """Get crowdsourced pricing statistics"""
     total = PriceReport.query.count()
     last_7_days = PriceReport.query.filter(
-        PriceReport.created_at >= datetime.utcnow() - timedelta(days=7)
+        PriceReport.created_at >= datetime.now(timezone.utc) - timedelta(days=7)
     ).count()
     cities = db.session.query(PriceReport.city).distinct().count()
     categories = db.session.query(PriceReport.material_category).distinct().count()

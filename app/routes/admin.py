@@ -30,7 +30,8 @@ def admin_required(f):
     """Decorator to require admin login"""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if not session.get('admin_logged_in'):
+        from app.routes.auth import is_admin_session
+        if not is_admin_session():
             if request.is_json:
                 return jsonify({'error': 'Unauthorized'}), 401
             return redirect(url_for('admin.login_page'))

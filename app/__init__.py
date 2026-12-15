@@ -67,7 +67,8 @@ def create_app(config_class=Config, config_overrides=None):
     migrate.init_app(app, db)
     limiter.init_app(app)
 
-    from app.routes import predictions, projects, rates, admin
+    from app.routes import predictions, projects, rates, admin, auth
+    app.register_blueprint(auth.bp)
     app.register_blueprint(predictions.bp)
     app.register_blueprint(projects.bp)
     app.register_blueprint(rates.bp)
@@ -76,8 +77,11 @@ def create_app(config_class=Config, config_overrides=None):
     from app.routes.main import main_bp
     app.register_blueprint(main_bp)
 
-    with app.app_context():
-        db.create_all()
+    migrations_dir = os.path.join(BASE_DIR, 'migrations')
+    auto_create = app.config.get('TESTING') or os.environ.get('AUTO_CREATE_TABLES', 'false').lower() == 'true'
+    if auto_create or not os.path.isdir(migrations_dir):
+        with app.app_context():
+            db.create_all()
 
     app.logger.info("Application started (env=%s)", app.config.get('ENVIRONMENT', 'development'))
     return app
