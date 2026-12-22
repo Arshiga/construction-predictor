@@ -247,6 +247,7 @@ def test_tenders_api_parse_price_and_isolation(tmp_path):
     app = create_app(config_overrides={
         'SQLALCHEMY_DATABASE_URI': f"sqlite:///{tmp_path / 'test.db'}",
         'TESTING': True,
+        'WTF_CSRF_ENABLED': False,
     })
     client_a = app.test_client()
     client_b = app.test_client()

@@ -7,6 +7,7 @@ def _make_test_app(tmp_path):
     return create_app(config_overrides={
         'SQLALCHEMY_DATABASE_URI': f"sqlite:///{tmp_path / 'test.db'}",
         'TESTING': True,
+        'WTF_CSRF_ENABLED': False,
     })
 
 
