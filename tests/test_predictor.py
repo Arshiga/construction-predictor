@@ -7,6 +7,7 @@ def _make_test_app(tmp_path):
     return create_app(config_overrides={
         'SQLALCHEMY_DATABASE_URI': f"sqlite:///{tmp_path / 'test.db'}",
         'TESTING': True,
+        'WTF_CSRF_ENABLED': False,
     })
 
 
@@ -195,4 +196,48 @@ def test_legal_pages_and_modular_index(tmp_path):
     assert index_resp.status_code == 200
     body = index_resp.get_data(as_text=True)
     assert 'static/js/modules/core.js' in body
+    assert 'static/js/modules/tenders.js' in body
     assert 'static/js/main.js' not in body
+
+
+def test_govt_estimate_validation_and_history_delete(tmp_path):
+    app = _make_test_app(tmp_path)
+    client_a = app.test_client()
+    client_b = app.test_client()
+
+    # Negative dimensions on govt-estimate must return 400
+    bad_resp = client_a.post('/api/predictions/govt-estimate', json={
+        'work_type': 'building',
+        'total_area_sqft': -100,
+    })
+    assert bad_resp.status_code == 400
+
+    # Register user A and create a prediction
+    assert client_a.post('/api/auth/register', json={
+        'email': 'hist_a@contractors.in',
+        'password': 'StrongPassword123',
+        'full_name': 'Hist A',
+    }).status_code == 201
+
+    pred = client_a.post('/api/predictions/predict', json={
+        'project_type': 'residential',
+        'total_area_sqft': 1000,
+        'num_workers': 10,
+        'planned_duration_days': 120,
+    })
+    assert pred.status_code == 200
+    pred_id = pred.get_json()['prediction_id']
+
+    # User B cannot delete User A's prediction
+    assert client_b.post('/api/auth/register', json={
+        'email': 'hist_b@contractors.in',
+        'password': 'StrongPassword123',
+        'full_name': 'Hist B',
+    }).status_code == 201
+    assert client_b.delete(f'/api/predictions/{pred_id}').status_code == 403
+
+    # User A clears their own history
+    clr = client_a.delete('/api/predictions/history')
+    assert clr.status_code == 200
+    assert clr.get_json()['deleted'] == 1
+    assert client_a.get('/api/predictions/history').get_json() == []

@@ -1,17 +1,19 @@
 import os
 import logging
 from datetime import timedelta
-from flask import Flask, session
+from flask import Flask, jsonify, request, session
 from flask_cors import CORS
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from config import Config
 
 db = SQLAlchemy()
 migrate = Migrate()
 limiter = Limiter(key_func=get_remote_address, default_limits=["200 per hour"])
+csrf = CSRFProtect()
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -66,13 +68,21 @@ def create_app(config_class=Config, config_overrides=None):
     db.init_app(app)
     migrate.init_app(app, db)
     limiter.init_app(app)
+    csrf.init_app(app)
 
-    from app.routes import predictions, projects, rates, admin, auth
+    @app.errorhandler(CSRFError)
+    def handle_csrf_error(e):
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'error': 'CSRF token missing or invalid. Please refresh the page.'}), 400
+        return e.description, 400
+
+    from app.routes import predictions, projects, rates, admin, auth, tenders
     app.register_blueprint(auth.bp)
     app.register_blueprint(predictions.bp)
     app.register_blueprint(projects.bp)
     app.register_blueprint(rates.bp)
     app.register_blueprint(admin.bp)
+    app.register_blueprint(tenders.bp)
 
     from app.routes.main import main_bp
     app.register_blueprint(main_bp)

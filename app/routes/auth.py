@@ -1,11 +1,13 @@
+import hashlib
 import html
 import logging
 import re
-from datetime import datetime, timezone
+import secrets
+from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import Blueprint, request, jsonify, session
+from flask import Blueprint, current_app, request, jsonify, session
 from app import db, limiter
-from app.models.database import User
+from app.models.database import PasswordResetToken, User
 
 bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 logger = logging.getLogger(__name__)
@@ -140,3 +142,74 @@ def me():
     if not user:
         return jsonify({'authenticated': False, 'user': None}), 200
     return jsonify({'authenticated': True, 'user': user.to_dict()}), 200
+
+
+@bp.route('/forgot-password', methods=['POST'])
+@limiter.limit("5 per minute")
+def forgot_password():
+    """Generate a single-use password reset token without leaking email existence."""
+    data = request.get_json() or {}
+    email = str(data.get('email', '')).strip().lower()
+    if not EMAIL_PATTERN.match(email):
+        return jsonify({'error': 'Please enter a valid email address'}), 400
+
+    response = {
+        'success': True,
+        'message': 'If an account matches that email, password reset instructions have been generated.',
+    }
+
+    user = User.query.filter_by(email=email, is_active=True).first()
+    if user:
+        # Invalidate prior unused tokens for this user
+        PasswordResetToken.query.filter_by(user_id=user.id, used=False).update({'used': True})
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=30)
+        db.session.add(PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        ))
+        db.session.commit()
+        logger.info("Password reset token issued for user id=%s", user.id)
+
+        # Expose token only in explicit dev/test mode when transactional email is not wired
+        if current_app.config.get('TESTING') or current_app.debug:
+            response['dev_reset_token'] = raw_token
+
+    return jsonify(response), 200
+
+
+@bp.route('/reset-password', methods=['POST'])
+@limiter.limit("5 per minute")
+def reset_password():
+    """Reset password using an unexpired, single-use reset token."""
+    data = request.get_json() or {}
+    raw_token = str(data.get('token', '')).strip()
+    new_password = data.get('new_password', '')
+
+    if not raw_token:
+        return jsonify({'error': 'Reset token is required'}), 400
+    if not isinstance(new_password, str) or len(new_password) < 8 or len(new_password) > 128:
+        return jsonify({'error': 'Password must be between 8 and 128 characters'}), 400
+
+    token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+    record = PasswordResetToken.query.filter_by(token_hash=token_hash, used=False).first()
+    if not record:
+        return jsonify({'error': 'Invalid or already used reset token'}), 400
+
+    expires_at = record.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        return jsonify({'error': 'Reset token has expired. Please request a new one.'}), 400
+
+    user = db.session.get(User, record.user_id)
+    if not user or not user.is_active:
+        return jsonify({'error': 'Account not found or disabled'}), 404
+
+    user.set_password(new_password)
+    record.used = True
+    db.session.commit()
+    logger.info("Password reset completed for user id=%s", user.id)
+    return jsonify({'success': True, 'message': 'Password updated. You can now sign in.'}), 200

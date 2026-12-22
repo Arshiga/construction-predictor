@@ -1,152 +1,56 @@
-# AI-Powered Construction Cost & Delay Prediction System
+# AI-Powered Construction & Rate-Contract Tender Prediction Platform
 
-An intelligent system for contractors to predict construction project costs and potential delays using machine learning.
+A production-ready SaaS web application for Indian contractors to estimate **construction projects** (ML cost/delay + CPWD/PWD SOR BOQ) and analyze **transport / dairy milk distribution rate-contract tenders** (Tamil/English PDF + read-only Excel BOQ + e-Procurement Portal).
 
-## Features
+## Key Capabilities
 
-- **Cost Prediction**: Estimate total project costs based on parameters like area, location, materials, etc.
-- **Delay Prediction**: Predict potential delays and delay probability
-- **Risk Assessment**: Get a comprehensive risk score with identified risk factors
-- **Scenario Comparison**: Compare different project configurations to find optimal approaches
-- **Project Management**: Save and track projects with prediction history
+- **Construction Cost & Delay Predictor (`CostDelayPredictor`):** XGBoost point + 10th/90th percentile quantile bounds, Gradient Boosting delay days, Random Forest delay probability, and risk analysis.
+- **Government Tender BOQ Estimator (`GovtCostEstimator`):** Deterministic CPWD/PWD SOR BOQ calculations for buildings, roads, and drains with PDF export.
+- **Transport & Rate-Contract Tender Analyzer (`TransportRatePredictor` + `auditor.py`):**
+  - Read-only Excel BOQ parser (`.xlsx`/`.xlsm`/`.xls`) that never modifies macro templates and flags hidden tax columns.
+  - Bilingual Tamil + English PDF & Portal metadata extractor.
+  - Cross-source Contradiction & Compliance Auditor + ready-to-submit Pre-Bid clarification questions.
+  - Bottom-up OPEX break-even engine with strict missing-input guardrails, working-capital lockup summary, and `HistoricalTransportAward` ML-readiness wrapper.
+- **Multi-Tenant Accounts & Security:** Session-based user auth (`/api/auth/*`), per-user project/prediction/tender isolation, admin-protected rate/award mutations, rate limiting, and legal pages (`/terms`, `/privacy`, `/disclaimer`).
+- **Database & Migrations:** SQLAlchemy + Alembic (`Flask-Migrate`) supporting PostgreSQL in production and SQLite locally.
 
-## Tech Stack
+## Quick Start (Local Development)
 
-- **Backend**: Python, Flask, SQLAlchemy
-- **ML Models**: XGBoost, Scikit-learn, Gradient Boosting
-- **Database**: SQLite
-- **Frontend**: HTML, CSS, JavaScript
-
-## Installation
-
-1. **Create a virtual environment** (recommended):
-   ```bash
-   cd construction_predictor
-   python -m venv venv
-
-   # Windows
-   venv\Scripts\activate
-
-   # macOS/Linux
-   source venv/bin/activate
-   ```
-
-2. **Install dependencies**:
+1. **Install dependencies:**
    ```bash
    pip install -r requirements.txt
    ```
-
-3. **Train the ML models** (optional - the system works with rule-based predictions without trained models):
+2. **Apply database migrations:**
+   ```bash
+   FLASK_APP=run:app flask db upgrade
+   ```
+3. **Train construction ML models (if `trained_models/` is empty):**
    ```bash
    python train_models.py
    ```
-
-4. **Run the application**:
+4. **Run the application:**
    ```bash
    python run.py
    ```
+   Open `http://localhost:5000`.
 
-5. **Open your browser** and go to: `http://localhost:5000`
+## Environment & Deployment
 
-## Project Structure
+Configure production secrets using `.env.example`:
+- `FLASK_ENV=production`
+- `SECRET_KEY` (required in production)
+- `DATABASE_URL` (PostgreSQL URI)
+- `REDIS_URL` (shared rate-limit storage)
+- `ALLOWED_ORIGINS` (comma-separated origins)
+- `ADMIN_PASSWORD` or `ADMIN_PASSWORD_HASH`
+- `BILLING_ENABLED=false` (Free Beta; Razorpay placeholders ready for Phase 4)
 
-```
-construction_predictor/
-├── app/
-│   ├── __init__.py          # Flask app factory
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── database.py      # SQLAlchemy models
-│   ├── routes/
-│   │   ├── __init__.py
-│   │   ├── main.py          # Main routes
-│   │   ├── predictions.py   # Prediction API endpoints
-│   │   └── projects.py      # Project management endpoints
-│   ├── ml/
-│   │   ├── __init__.py
-│   │   └── predictor.py     # ML prediction engine
-│   └── utils/
-│       └── __init__.py
-├── static/
-│   ├── css/
-│   │   └── style.css        # Dashboard styles
-│   └── js/
-│       └── main.js          # Frontend JavaScript
-├── templates/
-│   └── index.html           # Dashboard template
-├── data/
-│   └── sample_data.csv      # Training data
-├── trained_models/          # Saved ML models (after training)
-├── config.py                # Configuration settings
-├── run.py                   # Application entry point
-├── train_models.py          # Model training script
-├── requirements.txt         # Python dependencies
-└── README.md
+Deploy via `Dockerfile` or `render.yaml` (`bash build.sh` + `gunicorn run:app --config gunicorn_config.py`).
+
+## Testing
+
+```bash
+python -m pytest -v
 ```
 
-## API Endpoints
-
-### Predictions
-
-- `POST /api/predictions/predict` - Get a prediction for a project
-- `POST /api/predictions/quick-estimate` - Quick estimate without saving
-- `POST /api/predictions/compare` - Compare multiple scenarios
-- `GET /api/predictions/history` - Get prediction history
-- `GET /api/predictions/<id>` - Get specific prediction
-
-### Projects
-
-- `GET /api/projects` - List all projects
-- `POST /api/projects` - Create a new project
-- `GET /api/projects/<id>` - Get project details
-- `PUT /api/projects/<id>` - Update a project
-- `DELETE /api/projects/<id>` - Delete a project
-- `POST /api/projects/<id>/complete` - Mark project complete with actual values
-- `GET /api/projects/stats` - Get overall statistics
-
-## Input Parameters
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| project_type | string | residential, commercial, industrial, infrastructure |
-| location | string | City/State location |
-| total_area_sqft | float | Total area in square feet |
-| num_floors | int | Number of floors |
-| num_workers | int | Number of workers assigned |
-| planned_duration_days | int | Planned project duration |
-| material_quality | string | economy, standard, premium |
-| complexity_level | string | low, medium, high |
-| has_basement | bool | Whether project includes basement |
-| weather_risk_zone | string | low, moderate, high |
-| contractor_experience_years | int | Years of contractor experience |
-
-## Prediction Output
-
-```json
-{
-  "predicted_cost": 2500000.00,
-  "predicted_delay_days": 15.5,
-  "delay_probability": 0.45,
-  "risk_score": 42.5,
-  "cost_lower_bound": 2125000.00,
-  "cost_upper_bound": 2875000.00,
-  "delay_lower_bound": 5.0,
-  "delay_upper_bound": 26.0,
-  "risk_factors": [...],
-  "recommendations": [...]
-}
-```
-
-## Training Custom Models
-
-To train models on your own data:
-
-1. Prepare a CSV file with the same columns as `data/sample_data.csv`
-2. Update the `DATA_PATH` in `train_models.py`
-3. Run `python train_models.py`
-
-The more historical data you provide, the more accurate the predictions will be.
-
-## License
-
-MIT License
+Includes `tests/test_predictor.py` (ML pipeline, auth, multi-tenancy, DB-backed rates, legal pages) and `tests/test_transport_tender.py` (DomainRouter, implied department rate sensitivity, missing-input refusal, bottom-up OPEX, working capital, read-only BOQ & Tamil/English discrepancy audit).

@@ -678,3 +678,47 @@ class CostDelayPredictor:
 
         with open(os.path.join(self.model_dir, 'metrics.json'), 'w') as f:
             json.dump(self.metrics, f, indent=2)
+
+
+class DomainRouter:
+    """
+    Routes tender evaluation across distinct domains while keeping Construction ML untouched:
+    - construction -> CostDelayPredictor
+    - transport_rate_contract -> TransportRatePredictor
+    - generic_service -> extensible unit-rate stub
+    """
+
+    SUPPORTED_TYPES = {'construction', 'transport_rate_contract', 'generic_service'}
+
+    def __init__(self, model_dir: str = 'trained_models'):
+        from app.ml.transport_predictor import TransportRatePredictor
+        self.construction_predictor = CostDelayPredictor(model_dir=model_dir)
+        self.transport_predictor = TransportRatePredictor(model_dir=model_dir)
+
+    def route_and_predict(self, tender_type: str, payload: dict) -> dict:
+        ttype = (tender_type or 'construction').strip().lower()
+        if ttype not in self.SUPPORTED_TYPES:
+            raise ValueError(f"Unsupported tender_type: {tender_type}")
+
+        if ttype == 'construction':
+            result = self.construction_predictor.predict(payload)
+            result['tender_type'] = 'construction'
+            return result
+
+        if ttype == 'transport_rate_contract':
+            return self.transport_predictor.estimate(
+                operational_inputs=payload.get('operational_inputs') or payload,
+                financials=payload.get('financials') or {},
+                boq_metadata=payload.get('boq_metadata') or {},
+                contract_duration_years=payload.get('contract_duration_years', 2.0),
+                extension_max_pct=payload.get('extension_max_pct', 25.0),
+            )
+
+        # Extensible generic_service stub
+        return {
+            'tender_type': 'generic_service',
+            'status': 'NEEDS_USER_INPUT',
+            'confidence': 'LOW',
+            'message': 'Generic service rate-contract adapter ready; provide unit OPEX items and quantity.',
+            'missing_required_inputs': ['unit_name', 'total_units', 'direct_cost_per_unit'],
+        }

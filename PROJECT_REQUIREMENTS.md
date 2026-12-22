@@ -216,5 +216,6 @@ Reports include:
 
 ## 12. Document Version
 
-- Version: 1.0
-- Created: 2026-07-24
+- Version: 2.0
+- Updated: 2026-12-22
+- Changelog: Added multi-tenant user accounts, database-backed material/labor rates, Alembic migrations, legal/disclaimer pages, Free Beta Razorpay-ready user schema, and the Transport Rate-Contract Tender module (`DomainRouter`, read-only Excel BOQ & Tamil/English PDF parsers, Contradiction Auditor, bottom-up OPEX engine, and `HistoricalTransportAward` ML-readiness).

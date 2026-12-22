@@ -1,3 +1,25 @@
+(() => {
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+    if (!['GET', 'HEAD', 'OPTIONS', 'TRACE'].includes(method)) {
+      const rawUrl = typeof input === 'string' ? input : input.url;
+      const url = new URL(rawUrl, window.location.origin);
+      if (url.origin === window.location.origin) {
+        const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+        if (token) {
+          const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+          if (!headers.has('X-CSRFToken')) {
+            headers.set('X-CSRFToken', token);
+          }
+          init = { ...init, headers };
+        }
+      }
+    }
+    return originalFetch(input, init);
+  };
+})();
+
 // API Base URL
 const API_BASE = '/api';
 
@@ -569,6 +591,7 @@ function switchToTab(tabId) {
     if (tabId === 'history') loadHistory();
     if (tabId === 'analytics') loadAnalytics();
     if (tabId === 'material-calc' && typeof initMaterialCalc === 'function') initMaterialCalc();
+    if (tabId === 'transport-tender' && typeof loadSavedTenders === 'function') loadSavedTenders();
 }
 
 

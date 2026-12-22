@@ -324,3 +324,313 @@ class Feedback(db.Model):
             'comment': self.comment,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
+
+
+class Tender(db.Model):
+    """Normalized multi-domain tender record (construction, transport rate contract, generic)."""
+    __tablename__ = 'tenders'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
+    tender_type = db.Column(db.String(40), nullable=False, default='transport_rate_contract', index=True)
+    tender_ref_no = db.Column(db.String(120), nullable=True, index=True)
+    contract_no = db.Column(db.String(120), nullable=True, index=True)
+    title = db.Column(db.String(250), nullable=False)
+    work_description = db.Column(db.Text, nullable=True)
+    inviting_authority = db.Column(db.String(300), nullable=True)
+    product_category = db.Column(db.String(120), nullable=True)
+    sub_category = db.Column(db.String(120), nullable=True)
+    contract_type = db.Column(db.String(80), nullable=True)
+    tenderer_class = db.Column(db.String(80), nullable=True)
+    location = db.Column(db.String(250), nullable=True)
+    pincode = db.Column(db.String(20), nullable=True)
+    bid_validity_days = db.Column(db.Integer, nullable=True)
+    period_of_work_days = db.Column(db.Integer, nullable=True)
+    contract_duration_years = db.Column(db.Float, nullable=True)
+    extension_max_pct = db.Column(db.Float, nullable=True, default=25.0)
+    allow_nda = db.Column(db.Boolean, nullable=True)
+    allow_preferential = db.Column(db.Boolean, nullable=True)
+    loa_loi_flag = db.Column(db.Boolean, nullable=True)
+    critical_dates = db.Column(db.JSON, nullable=False, default=dict)
+    boq_metadata = db.Column(db.JSON, nullable=False, default=dict)
+    raw_sources = db.Column(db.JSON, nullable=False, default=dict)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+    requirements = db.relationship('TenderRequirement', backref='tender', lazy=True, cascade='all, delete-orphan')
+    financials = db.relationship('TenderFinancial', backref='tender', uselist=False, lazy=True, cascade='all, delete-orphan')
+    penalties = db.relationship('TenderPenalty', backref='tender', lazy=True, cascade='all, delete-orphan')
+    route_inputs = db.relationship('RouteOperationalInput', backref='tender', lazy=True, cascade='all, delete-orphan')
+    discrepancies = db.relationship('TenderDiscrepancy', backref='tender', lazy=True, cascade='all, delete-orphan')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'user_id': self.user_id,
+            'tender_type': self.tender_type,
+            'tender_ref_no': self.tender_ref_no,
+            'contract_no': self.contract_no,
+            'title': self.title,
+            'work_description': self.work_description,
+            'inviting_authority': self.inviting_authority,
+            'product_category': self.product_category,
+            'sub_category': self.sub_category,
+            'contract_type': self.contract_type,
+            'tenderer_class': self.tenderer_class,
+            'location': self.location,
+            'pincode': self.pincode,
+            'bid_validity_days': self.bid_validity_days,
+            'period_of_work_days': self.period_of_work_days,
+            'contract_duration_years': self.contract_duration_years,
+            'extension_max_pct': self.extension_max_pct,
+            'allow_nda': self.allow_nda,
+            'allow_preferential': self.allow_preferential,
+            'loa_loi_flag': self.loa_loi_flag,
+            'critical_dates': self.critical_dates or {},
+            'boq_metadata': self.boq_metadata or {},
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+
+class TenderRequirement(db.Model):
+    """Extracted technical, ownership, statutory, and checklist requirements."""
+    __tablename__ = 'tender_requirements'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tender_id = db.Column(db.Integer, db.ForeignKey('tenders.id'), nullable=False, index=True)
+    source = db.Column(db.String(40), nullable=False)
+    clause_ref = db.Column(db.String(80), nullable=True)
+    category = db.Column(db.String(60), nullable=False)
+    title = db.Column(db.String(200), nullable=False)
+    details = db.Column(db.Text, nullable=True)
+    numeric_value = db.Column(db.Float, nullable=True)
+    unit = db.Column(db.String(40), nullable=True)
+    is_disqualifying = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'source': self.source,
+            'clause_ref': self.clause_ref,
+            'category': self.category,
+            'title': self.title,
+            'details': self.details,
+            'numeric_value': self.numeric_value,
+            'unit': self.unit,
+            'is_disqualifying': self.is_disqualifying,
+        }
+
+
+class TenderFinancial(db.Model):
+    """Financial deposits, billing terms, tax rules, and compliance outlays."""
+    __tablename__ = 'tender_financials'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tender_id = db.Column(db.Integer, db.ForeignKey('tenders.id'), nullable=False, index=True)
+    tender_value_inr = db.Column(db.Float, nullable=True)
+    emd_amount_inr = db.Column(db.Float, nullable=True)
+    emd_alt_amount_inr = db.Column(db.Float, nullable=True)
+    emd_fee_type = db.Column(db.String(40), nullable=True)
+    emd_exemption_allowed = db.Column(db.Boolean, nullable=True)
+    ebg_required = db.Column(db.Boolean, nullable=True)
+    min_direct_emd_inr = db.Column(db.Float, nullable=True)
+    security_deposit_inr = db.Column(db.Float, nullable=True)
+    sd_balance_due_inr = db.Column(db.Float, nullable=True)
+    sd_due_days = db.Column(db.Integer, nullable=True)
+    sd_refund_hold_months = db.Column(db.Integer, nullable=True)
+    sd_interest_rate_pct = db.Column(db.Float, nullable=True, default=0.0)
+    stamp_paper_inr = db.Column(db.Float, nullable=True)
+    indemnity_bond_inr = db.Column(db.Float, nullable=True)
+    associate_member_fee_inr = db.Column(db.Float, nullable=True)
+    billing_cycle = db.Column(db.String(60), nullable=True)
+    billing_payout_working_days = db.Column(db.Integer, nullable=True)
+    diesel_escalation_clause = db.Column(db.Text, nullable=True)
+    gst_inclusive_flag = db.Column(db.Boolean, nullable=True)
+    gst_rate_pct = db.Column(db.Float, nullable=True)
+    tds_pct = db.Column(db.Float, nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    def to_dict(self):
+        return {
+            'tender_value_inr': self.tender_value_inr,
+            'emd_amount_inr': self.emd_amount_inr,
+            'emd_alt_amount_inr': self.emd_alt_amount_inr,
+            'emd_fee_type': self.emd_fee_type,
+            'emd_exemption_allowed': self.emd_exemption_allowed,
+            'ebg_required': self.ebg_required,
+            'min_direct_emd_inr': self.min_direct_emd_inr,
+            'security_deposit_inr': self.security_deposit_inr,
+            'sd_balance_due_inr': self.sd_balance_due_inr,
+            'sd_due_days': self.sd_due_days,
+            'sd_refund_hold_months': self.sd_refund_hold_months,
+            'sd_interest_rate_pct': self.sd_interest_rate_pct,
+            'stamp_paper_inr': self.stamp_paper_inr,
+            'indemnity_bond_inr': self.indemnity_bond_inr,
+            'associate_member_fee_inr': self.associate_member_fee_inr,
+            'billing_cycle': self.billing_cycle,
+            'billing_payout_working_days': self.billing_payout_working_days,
+            'diesel_escalation_clause': self.diesel_escalation_clause,
+            'gst_inclusive_flag': self.gst_inclusive_flag,
+            'gst_rate_pct': self.gst_rate_pct,
+            'tds_pct': self.tds_pct,
+        }
+
+
+class TenderPenalty(db.Model):
+    """Penalty, fine, suspension, and termination/blacklist clauses."""
+    __tablename__ = 'tender_penalties'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tender_id = db.Column(db.Integer, db.ForeignKey('tenders.id'), nullable=False, index=True)
+    clause_ref = db.Column(db.String(80), nullable=False)
+    event_name = db.Column(db.String(250), nullable=False)
+    fixed_fine_inr = db.Column(db.Float, nullable=True)
+    multiplier = db.Column(db.Float, nullable=True)
+    multiplier_basis = db.Column(db.String(120), nullable=True)
+    triggers_cancellation = db.Column(db.Boolean, nullable=False, default=False)
+    triggers_blacklist = db.Column(db.Boolean, nullable=False, default=False)
+    sd_forfeiture = db.Column(db.Boolean, nullable=False, default=False)
+    notes = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    def to_dict(self):
+        return {
+            'clause_ref': self.clause_ref,
+            'event_name': self.event_name,
+            'fixed_fine_inr': self.fixed_fine_inr,
+            'multiplier': self.multiplier,
+            'multiplier_basis': self.multiplier_basis,
+            'triggers_cancellation': self.triggers_cancellation,
+            'triggers_blacklist': self.triggers_blacklist,
+            'sd_forfeiture': self.sd_forfeiture,
+            'notes': self.notes,
+        }
+
+
+class RouteOperationalInput(db.Model):
+    """User-supplied operational and fleet cost parameters for transport rate estimation."""
+    __tablename__ = 'route_operational_inputs'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tender_id = db.Column(db.Integer, db.ForeignKey('tenders.id'), nullable=False, index=True)
+    route_name = db.Column(db.String(150), nullable=True)
+    route_distance_km = db.Column(db.Float, nullable=True)
+    trips_per_day = db.Column(db.Float, nullable=True)
+    shift_mode = db.Column(db.String(20), nullable=True)
+    operating_days_per_year = db.Column(db.Integer, nullable=True, default=365)
+    payload_tons = db.Column(db.Float, nullable=True)
+    crates_per_trip = db.Column(db.Integer, nullable=True)
+    stops_count = db.Column(db.Integer, nullable=True)
+    diesel_price_per_liter = db.Column(db.Float, nullable=True)
+    vehicle_mileage_kmpl = db.Column(db.Float, nullable=True)
+    driver_monthly_wage = db.Column(db.Float, nullable=True)
+    helper_monthly_wage = db.Column(db.Float, nullable=True)
+    loader_cost_per_trip = db.Column(db.Float, nullable=True, default=0.0)
+    toll_per_trip = db.Column(db.Float, nullable=True, default=0.0)
+    monthly_maintenance_inr = db.Column(db.Float, nullable=True)
+    tyre_cost_per_km = db.Column(db.Float, nullable=True)
+    motor_insurance_annual_inr = db.Column(db.Float, nullable=True)
+    transit_insurance_annual_inr = db.Column(db.Float, nullable=True)
+    road_tax_fc_permit_annual_inr = db.Column(db.Float, nullable=True)
+    vehicle_emi_or_depr_monthly_inr = db.Column(db.Float, nullable=True)
+    working_capital_interest_pct = db.Column(db.Float, nullable=True, default=12.0)
+    billing_delay_days = db.Column(db.Integer, nullable=True, default=20)
+    epf_esi_applicable = db.Column(db.Boolean, nullable=False, default=True)
+    puf_fabrication_cost_inr = db.Column(db.Float, nullable=True, default=0.0)
+    gps_branding_mailbox_fssai_cost_inr = db.Column(db.Float, nullable=True, default=0.0)
+    target_margin_pct = db.Column(db.Float, nullable=True, default=12.0)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    def to_dict(self):
+        return {
+            'route_name': self.route_name,
+            'route_distance_km': self.route_distance_km,
+            'trips_per_day': self.trips_per_day,
+            'shift_mode': self.shift_mode,
+            'operating_days_per_year': self.operating_days_per_year,
+            'payload_tons': self.payload_tons,
+            'crates_per_trip': self.crates_per_trip,
+            'stops_count': self.stops_count,
+            'diesel_price_per_liter': self.diesel_price_per_liter,
+            'vehicle_mileage_kmpl': self.vehicle_mileage_kmpl,
+            'driver_monthly_wage': self.driver_monthly_wage,
+            'helper_monthly_wage': self.helper_monthly_wage,
+            'loader_cost_per_trip': self.loader_cost_per_trip,
+            'toll_per_trip': self.toll_per_trip,
+            'monthly_maintenance_inr': self.monthly_maintenance_inr,
+            'tyre_cost_per_km': self.tyre_cost_per_km,
+            'motor_insurance_annual_inr': self.motor_insurance_annual_inr,
+            'transit_insurance_annual_inr': self.transit_insurance_annual_inr,
+            'road_tax_fc_permit_annual_inr': self.road_tax_fc_permit_annual_inr,
+            'vehicle_emi_or_depr_monthly_inr': self.vehicle_emi_or_depr_monthly_inr,
+            'working_capital_interest_pct': self.working_capital_interest_pct,
+            'billing_delay_days': self.billing_delay_days,
+            'epf_esi_applicable': self.epf_esi_applicable,
+            'puf_fabrication_cost_inr': self.puf_fabrication_cost_inr,
+            'gps_branding_mailbox_fssai_cost_inr': self.gps_branding_mailbox_fssai_cost_inr,
+            'target_margin_pct': self.target_margin_pct,
+        }
+
+
+class TenderDiscrepancy(db.Model):
+    """Cross-source contradictions, missing checklist items, and compliance traps."""
+    __tablename__ = 'tender_discrepancies'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tender_id = db.Column(db.Integer, db.ForeignKey('tenders.id'), nullable=False, index=True)
+    code = db.Column(db.String(60), nullable=False)
+    severity = db.Column(db.String(20), nullable=False)  # HIGH | MEDIUM | LOW
+    category = db.Column(db.String(40), nullable=False)
+    title = db.Column(db.String(250), nullable=False)
+    source_a = db.Column(db.String(250), nullable=True)
+    source_b = db.Column(db.String(250), nullable=True)
+    description = db.Column(db.Text, nullable=False)
+    pre_bid_question = db.Column(db.Text, nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+    def to_dict(self):
+        return {
+            'code': self.code,
+            'severity': self.severity,
+            'category': self.category,
+            'title': self.title,
+            'source_a': self.source_a,
+            'source_b': self.source_b,
+            'description': self.description,
+            'pre_bid_question': self.pre_bid_question,
+        }
+
+
+class HistoricalTransportAward(db.Model):
+    """Empty-ready table for future supervised ML training on real awarded L1 transport bids."""
+    __tablename__ = 'historical_transport_awards'
+
+    id = db.Column(db.Integer, primary_key=True)
+    tender_ref_no = db.Column(db.String(120), nullable=True, index=True)
+    authority = db.Column(db.String(250), nullable=False)
+    district = db.Column(db.String(120), nullable=False)
+    route_name = db.Column(db.String(150), nullable=False)
+    contract_duration_years = db.Column(db.Float, nullable=False, default=2.0)
+    tender_value_inr = db.Column(db.Float, nullable=True)
+    route_distance_km = db.Column(db.Float, nullable=False)
+    trips_per_day = db.Column(db.Float, nullable=False, default=1.0)
+    payload_tons = db.Column(db.Float, nullable=False, default=2.5)
+    puf_required = db.Column(db.Boolean, nullable=False, default=True)
+    diesel_price_at_bid = db.Column(db.Float, nullable=False)
+    awarded_l1_rate_per_trip = db.Column(db.Float, nullable=False)
+    awarded_year = db.Column(db.Integer, nullable=False)
+    num_bidders = db.Column(db.Integer, nullable=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+
+
+class PasswordResetToken(db.Model):
+    """Single-use expiring tokens for user password resets."""
+    __tablename__ = 'password_reset_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, default=utcnow)
