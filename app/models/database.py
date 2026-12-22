@@ -1,5 +1,128 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from werkzeug.security import generate_password_hash, check_password_hash
 from app import db
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class User(db.Model):
+    """Registered SaaS users (contractors, estimators, admins)"""
+    __tablename__ = 'users'
+
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    full_name = db.Column(db.String(120), nullable=False)
+    company_name = db.Column(db.String(200), nullable=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(20), nullable=False, default='user')  # user | admin
+    plan = db.Column(db.String(40), nullable=False, default='beta_free')  # beta_free | pro_monthly | enterprise
+    subscription_status = db.Column(db.String(30), nullable=False, default='active')
+    razorpay_customer_id = db.Column(db.String(100), nullable=True)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    last_login_at = db.Column(db.DateTime, nullable=True)
+
+    projects = db.relationship('Project', backref='owner', lazy=True)
+    predictions = db.relationship('Prediction', backref='owner', lazy=True)
+
+    def set_password(self, raw_password: str):
+        self.password_hash = generate_password_hash(raw_password)
+
+    def check_password(self, raw_password: str) -> bool:
+        return check_password_hash(self.password_hash, raw_password)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'email': self.email,
+            'full_name': self.full_name,
+            'company_name': self.company_name,
+            'role': self.role,
+            'plan': self.plan,
+            'subscription_status': self.subscription_status,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'last_login_at': self.last_login_at.isoformat() if self.last_login_at else None,
+        }
+
+
+class MaterialRate(db.Model):
+    """Database-backed regional material rates and price history"""
+    __tablename__ = 'material_rates'
+
+    id = db.Column(db.Integer, primary_key=True)
+    material_id = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    name = db.Column(db.String(150), nullable=False)
+    category = db.Column(db.String(50), nullable=False, index=True)
+    unit = db.Column(db.String(50), nullable=False)
+    brand_rates = db.Column(db.JSON, nullable=False, default=dict)
+    regional_rates = db.Column(db.JSON, nullable=False, default=dict)
+    history = db.Column(db.JSON, nullable=False, default=list)
+    alert_threshold = db.Column(db.Float, nullable=False, default=5.0)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+    def to_dict(self):
+        return {
+            'name': self.name,
+            'category': self.category,
+            'unit': self.unit,
+            'brand_rates': self.brand_rates or {},
+            'regional_rates': self.regional_rates or {},
+            'history': self.history or [],
+            'alert_threshold': self.alert_threshold,
+        }
+
+
+class LaborRate(db.Model):
+    """Database-backed regional labor rates and history"""
+    __tablename__ = 'labor_rates'
+
+    id = db.Column(db.Integer, primary_key=True)
+    labor_id = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    name = db.Column(db.String(150), nullable=False)
+    unit = db.Column(db.String(50), nullable=False)
+    regional_rates = db.Column(db.JSON, nullable=False, default=dict)
+    history = db.Column(db.JSON, nullable=False, default=list)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
+
+    def to_dict(self):
+        return {
+            'name': self.name,
+            'unit': self.unit,
+            'regional_rates': self.regional_rates or {},
+            'history': self.history or [],
+        }
+
+
+class PriceAlert(db.Model):
+    """Database-backed material price change alerts"""
+    __tablename__ = 'price_alerts'
+
+    id = db.Column(db.Integer, primary_key=True)
+    alert_uid = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    material_id = db.Column(db.String(80), nullable=False, index=True)
+    alert_type = db.Column(db.String(30), nullable=False)
+    old_rate = db.Column(db.Float, nullable=False)
+    new_rate = db.Column(db.Float, nullable=False)
+    change_percent = db.Column(db.Float, nullable=False)
+    threshold = db.Column(db.Float, nullable=False, default=5.0)
+    date_label = db.Column(db.String(40), nullable=False)
+    read = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, default=utcnow, index=True)
+
+    def to_dict(self):
+        return {
+            'id': self.alert_uid,
+            'material_id': self.material_id,
+            'type': self.alert_type,
+            'old_rate': self.old_rate,
+            'new_rate': self.new_rate,
+            'change_percent': self.change_percent,
+            'threshold': self.threshold,
+            'date': self.date_label,
+            'read': self.read,
+        }
 
 
 class PriceReport(db.Model):
@@ -7,6 +130,7 @@ class PriceReport(db.Model):
     __tablename__ = 'price_reports'
 
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
     material_name = db.Column(db.String(100), nullable=False)
     material_category = db.Column(db.String(50), nullable=False)
     price = db.Column(db.Float, nullable=False)
@@ -18,11 +142,12 @@ class PriceReport(db.Model):
     reporter_type = db.Column(db.String(50), nullable=True)
     notes = db.Column(db.String(500), nullable=True)
     verified = db.Column(db.Boolean, default=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     def to_dict(self):
         return {
             'id': self.id,
+            'user_id': self.user_id,
             'material_name': self.material_name,
             'material_category': self.material_category,
             'price': self.price,
@@ -40,7 +165,7 @@ class PriceReport(db.Model):
     @staticmethod
     def get_avg_price(material_category, city=None, region=None, days=30):
         """Get average price for a material in a city/region over last N days"""
-        cutoff = datetime.utcnow() - timedelta(days=days)
+        cutoff = utcnow() - timedelta(days=days)
         query = PriceReport.query.filter(
             PriceReport.material_category == material_category,
             PriceReport.created_at >= cutoff
@@ -71,6 +196,7 @@ class Project(db.Model):
     __tablename__ = 'projects'
 
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
     name = db.Column(db.String(200), nullable=False)
     project_type = db.Column(db.String(50), nullable=False)
     location = db.Column(db.String(100), nullable=False)
@@ -101,8 +227,8 @@ class Project(db.Model):
     actual_duration_days = db.Column(db.Integer, nullable=True)
 
     # Timestamps
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
+    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow)
 
     # Relationships
     predictions = db.relationship('Prediction', backref='project', lazy=True)
@@ -110,6 +236,7 @@ class Project(db.Model):
     def to_dict(self):
         return {
             'id': self.id,
+            'user_id': self.user_id,
             'name': self.name,
             'project_type': self.project_type,
             'location': self.location,
@@ -143,6 +270,7 @@ class Prediction(db.Model):
     __tablename__ = 'predictions'
 
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
     project_id = db.Column(db.Integer, db.ForeignKey('projects.id'), nullable=True)
 
     input_data = db.Column(db.JSON, nullable=False)
@@ -157,11 +285,12 @@ class Prediction(db.Model):
     delay_upper_bound = db.Column(db.Float)
     risk_factors = db.Column(db.JSON)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     def to_dict(self):
         return {
             'id': self.id,
+            'user_id': self.user_id,
             'project_id': self.project_id,
             'input_data': self.input_data,
             'predicted_cost': self.predicted_cost,
@@ -185,7 +314,7 @@ class Feedback(db.Model):
     prediction_id = db.Column(db.Integer, db.ForeignKey('predictions.id'), nullable=False)
     is_useful = db.Column(db.Boolean, nullable=False)
     comment = db.Column(db.String(1000), nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime, default=utcnow)
 
     def to_dict(self):
         return {

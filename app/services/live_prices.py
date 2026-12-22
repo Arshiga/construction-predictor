@@ -486,6 +486,11 @@ class LivePriceService:
             for brand, premium in self.STEEL_BRAND_PREMIUMS.items():
                 steel_brands[brand] = round(base_price * premium, 2)
 
+        has_live_source = any(
+            d.get('source') in ('API', 'Web')
+            for d in self.cache.get('prices', {}).values()
+        )
+
         return {
             'success': True,
             'region': region,
@@ -504,8 +509,9 @@ class LivePriceService:
             },
             'last_updated': self.cache.get('last_updated'),
             'from_cache': from_cache,
+            'is_estimated': not has_live_source,
             'cache_expiry_minutes': self.CACHE_EXPIRY_MINUTES,
-            'data_source': 'Live Market Data + Regional Surveys',
+            'data_source': 'Live Market Data + Regional Surveys' if has_live_source else 'Regional Baseline + Market Index (Estimated)',
             'disclaimer': 'Prices are indicative and may vary based on quantity, delivery location, and supplier.'
         }
 

@@ -1,5 +1,6 @@
 import os
 import json
+import logging
 import numpy as np
 import pandas as pd
 import joblib
@@ -14,6 +15,8 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler
 from xgboost import XGBRegressor
+
+logger = logging.getLogger(__name__)
 
 
 class CostDelayPredictor:
@@ -90,9 +93,9 @@ class CostDelayPredictor:
                 with open(metrics_path, 'r') as f:
                     self.metrics = json.load(f)
             self.is_loaded = True
-            print("Models loaded successfully!")
+            logger.info("ML models loaded successfully from %s", self.model_dir)
         else:
-            print("No pre-trained models found. Please train the models first.")
+            logger.warning("Pre-trained ML models not found in %s; falling back to rule-based estimation", self.model_dir)
 
     def _build_preprocessor(self) -> ColumnTransformer:
         """Build ColumnTransformer for numerical, boolean, ordinal, and nominal features"""
@@ -195,10 +198,7 @@ class CostDelayPredictor:
         else:
             planned_days = max(1, project_data.get('planned_duration_days', 100))
             delay_probability = min(1.0, max(0.0, predicted_delay / planned_days))
-        feat/ml-pipeline-upgrade
 
-
-        master
         # Ensure delay is non-negative
         predicted_delay = max(0.0, predicted_delay)
 
@@ -280,11 +280,7 @@ class CostDelayPredictor:
         finishing_level = data.get('finishing_level', 'standard')
         topography = data.get('site_topography', 'flat')
 
-         feat/ml-pipeline-upgrade
         # Calculate base cost (default fallback is ₹1,800/sqft)
-
-        # Calculate base cost
-        master
         base_cost_sqft = base_costs.get(project_type, 1800)
         base_cost = total_area * base_cost_sqft
 
@@ -573,8 +569,7 @@ class CostDelayPredictor:
         Args:
             training_data: DataFrame with historical project data including actual costs and delays
         """
-        training_data = training_data.copy()
-        print("Preparing training data...")
+        logger.info("Preparing training data (%d rows)...", len(training_data))
         df = self._prepare_dataframe(training_data)
 
         feature_cols = (
@@ -590,7 +585,7 @@ class CostDelayPredictor:
         y_delay_binary = (y_delay > 0).astype(int)
 
         # 1. Evaluate on 80/20 holdout split
-        print("Evaluating models on 80/20 validation split...")
+        logger.info("Evaluating models on 80/20 validation split...")
         X_train, X_val, yc_train, yc_val, yd_train, yd_val, yb_train, yb_val = train_test_split(
             X_df, y_cost, y_delay, y_delay_binary, test_size=0.2, random_state=42
         )
@@ -627,10 +622,10 @@ class CostDelayPredictor:
                 else None
             ),
         }
-        print("Validation Metrics:", self.metrics)
+        logger.info("Validation Metrics: %s", self.metrics)
 
         # 2. Fit final production preprocessor and models on full dataset
-        print("Training production models on full dataset...")
+        logger.info("Training production models on full dataset...")
         self.preprocessor = self._build_preprocessor()
         X_full = self.preprocessor.fit_transform(X_df)
 
@@ -668,7 +663,7 @@ class CostDelayPredictor:
         # Save models and metrics
         self._save_models()
         self.is_loaded = True
-        print("Training complete! Models and metrics saved.")
+        logger.info("Training complete! Models and metrics saved to %s", self.model_dir)
 
     def _save_models(self):
         """Save trained models, preprocessor, and metrics to disk"""

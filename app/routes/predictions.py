@@ -1,10 +1,11 @@
 import logging
 import re
-from flask import Blueprint, request, jsonify, send_file
+from flask import Blueprint, request, jsonify, send_file, session
 from app import db, limiter
 from app.models.database import Project, Prediction, Feedback
 from app.ml.predictor import CostDelayPredictor
 from app.ml.govt_estimator import GovtCostEstimator
+from app.routes.auth import get_current_user, is_admin_session
 from app.services.pdf_generator import pdf_generator
 from app.services.cost_optimizer import cost_optimizer
 import os
@@ -66,6 +67,22 @@ def validate_positive_number(value, field_name, min_val=0, max_val=None):
     if max_val is not None and num > max_val:
         return f"{field_name} must not exceed {max_val}"
     return None
+
+
+def _record_guest_prediction(prediction_id: int):
+    guest_ids = list(session.get('guest_prediction_ids', []))
+    if prediction_id not in guest_ids:
+        guest_ids.append(prediction_id)
+    session['guest_prediction_ids'] = guest_ids[-20:]
+
+
+def _can_access_prediction(prediction: Prediction) -> bool:
+    if is_admin_session():
+        return True
+    user = get_current_user()
+    if prediction.user_id is not None:
+        return bool(user and prediction.user_id == user.id)
+    return prediction.id in session.get('guest_prediction_ids', [])
 
 
 def validate_prediction_input(data):
@@ -208,9 +225,19 @@ def make_prediction():
         logger.error(f"Prediction failed: {e}")
         return jsonify({'error': 'Prediction failed. Please check your inputs.'}), 500
 
+    user = get_current_user()
+    project_id = data.get('project_id')
+    if project_id is not None:
+        proj = db.session.get(Project, project_id)
+        if not proj:
+            return jsonify({'error': 'Project not found'}), 404
+        if not is_admin_session() and (not user or proj.user_id != user.id):
+            return jsonify({'error': 'Forbidden'}), 403
+
     # Save prediction to database
     prediction = Prediction(
-        project_id=data.get('project_id'),
+        user_id=user.id if user else None,
+        project_id=project_id,
         input_data=data,
         predicted_cost=result['predicted_cost'],
         predicted_delay_days=result['predicted_delay_days'],
@@ -225,6 +252,8 @@ def make_prediction():
 
     db.session.add(prediction)
     db.session.commit()
+    if not user:
+        _record_guest_prediction(prediction.id)
 
     result['prediction_id'] = prediction.id
     logger.info(f"Prediction {prediction.id} created for project_type={data['project_type']}")
@@ -233,15 +262,34 @@ def make_prediction():
 
 @bp.route('/history', methods=['GET'])
 def get_prediction_history():
-    """Get all prediction history"""
-    predictions = Prediction.query.order_by(Prediction.created_at.desc()).limit(100).all()
+    """Get prediction history scoped to the current user (or current guest session)."""
+    user = get_current_user()
+    if is_admin_session() and not user:
+        predictions = Prediction.query.order_by(Prediction.created_at.desc()).limit(100).all()
+    elif user:
+        query = Prediction.query
+        if user.role != 'admin':
+            query = query.filter_by(user_id=user.id)
+        predictions = query.order_by(Prediction.created_at.desc()).limit(100).all()
+    else:
+        guest_ids = session.get('guest_prediction_ids', [])
+        if not guest_ids:
+            return jsonify([]), 200
+        predictions = Prediction.query.filter(
+            Prediction.id.in_(guest_ids),
+            Prediction.user_id.is_(None),
+        ).order_by(Prediction.created_at.desc()).all()
     return jsonify([p.to_dict() for p in predictions]), 200
 
 
 @bp.route('/<int:prediction_id>', methods=['GET'])
 def get_prediction(prediction_id):
-    """Get a specific prediction by ID"""
-    prediction = Prediction.query.get_or_404(prediction_id)
+    """Get a specific prediction by ID (owner or session guest only)."""
+    prediction = db.session.get(Prediction, prediction_id)
+    if not prediction:
+        return jsonify({'error': 'Prediction not found'}), 404
+    if not _can_access_prediction(prediction):
+        return jsonify({'error': 'Forbidden'}), 403
     return jsonify(prediction.to_dict()), 200
 
 
@@ -373,10 +421,29 @@ def govt_estimate():
         estimate['scheme_name'] = sanitize_string(data.get('scheme_name', '')) or ''
         estimate['location'] = sanitize_string(data.get('location', '')) or ''
 
+        sanitized_input = {
+            **data,
+            'work_name': estimate['work_name'],
+            'tender_number': estimate['tender_number'],
+            'department': estimate['department'],
+            'scheme_name': estimate['scheme_name'],
+            'location': estimate['location'],
+        }
+
+        user = get_current_user()
+        project_id = data.get('project_id')
+        if project_id is not None:
+            proj = db.session.get(Project, project_id)
+            if not proj:
+                return jsonify({'error': 'Project not found'}), 404
+            if not is_admin_session() and (not user or proj.user_id != user.id):
+                return jsonify({'error': 'Forbidden'}), 403
+
         # Save to database
         prediction = Prediction(
-            project_id=data.get('project_id'),
-            input_data=data,
+            user_id=user.id if user else None,
+            project_id=project_id,
+            input_data=sanitized_input,
             predicted_cost=estimate['grand_total'],
             predicted_delay_days=0,
             delay_probability=0,
@@ -389,6 +456,8 @@ def govt_estimate():
         )
         db.session.add(prediction)
         db.session.commit()
+        if not user:
+            _record_guest_prediction(prediction.id)
 
         estimate['prediction_id'] = prediction.id
         return jsonify(estimate), 200
@@ -414,7 +483,11 @@ def get_sor_rates():
 @bp.route('/<int:prediction_id>/export/pdf', methods=['GET'])
 def export_prediction_pdf(prediction_id):
     """Export a prediction as a PDF report."""
-    prediction = Prediction.query.get_or_404(prediction_id)
+    prediction = db.session.get(Prediction, prediction_id)
+    if not prediction:
+        return jsonify({'error': 'Prediction not found'}), 404
+    if not _can_access_prediction(prediction):
+        return jsonify({'error': 'Forbidden'}), 403
 
     company_name = sanitize_string(request.args.get('company_name', '')) or 'Construction Cost Predictor'
     contact_info = sanitize_string(request.args.get('contact_info', '')) or ''
@@ -448,9 +521,11 @@ def optimize_costs():
 
     # If prediction_id is provided, fetch from database
     if 'prediction_id' in data:
-        prediction = Prediction.query.get(data['prediction_id'])
+        prediction = db.session.get(Prediction, data['prediction_id'])
         if not prediction:
             return jsonify({'error': 'Prediction not found'}), 404
+        if not _can_access_prediction(prediction):
+            return jsonify({'error': 'Forbidden'}), 403
         input_data = prediction.input_data
         predicted_cost = prediction.predicted_cost
     else:
@@ -472,7 +547,11 @@ def optimize_costs():
 @bp.route('/<int:prediction_id>/optimize', methods=['GET'])
 def optimize_prediction(prediction_id):
     """Get optimization suggestions for an existing prediction."""
-    prediction = Prediction.query.get_or_404(prediction_id)
+    prediction = db.session.get(Prediction, prediction_id)
+    if not prediction:
+        return jsonify({'error': 'Prediction not found'}), 404
+    if not _can_access_prediction(prediction):
+        return jsonify({'error': 'Forbidden'}), 403
 
     try:
         result = cost_optimizer.analyze(
@@ -490,7 +569,11 @@ def optimize_prediction(prediction_id):
 @limiter.limit("10 per minute")
 def submit_feedback(prediction_id):
     """Submit feedback for a prediction."""
-    prediction = Prediction.query.get_or_404(prediction_id)
+    prediction = db.session.get(Prediction, prediction_id)
+    if not prediction:
+        return jsonify({'error': 'Prediction not found'}), 404
+    if not _can_access_prediction(prediction):
+        return jsonify({'error': 'Forbidden'}), 403
     data = request.get_json()
 
     if not data or 'is_useful' not in data:
@@ -517,7 +600,11 @@ def submit_feedback(prediction_id):
 @bp.route('/<int:prediction_id>/feedback', methods=['GET'])
 def get_feedback(prediction_id):
     """Get all feedback for a prediction"""
-    Prediction.query.get_or_404(prediction_id)
+    prediction = db.session.get(Prediction, prediction_id)
+    if not prediction:
+        return jsonify({'error': 'Prediction not found'}), 404
+    if not _can_access_prediction(prediction):
+        return jsonify({'error': 'Forbidden'}), 403
     feedbacks = Feedback.query.filter_by(prediction_id=prediction_id)\
         .order_by(Feedback.created_at.desc()).all()
     return jsonify([f.to_dict() for f in feedbacks]), 200

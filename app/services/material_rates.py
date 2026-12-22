@@ -4,13 +4,13 @@
 import json
 import logging
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
-import random
+from flask import has_app_context
 
 logger = logging.getLogger(__name__)
 
-# Path to rates database
+# Path to optional initial seed file (read-only seed in production)
 RATES_DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'data', 'material_rates.json')
 
 
@@ -48,23 +48,72 @@ class MaterialRateService:
     }
 
     def __init__(self):
-        self.rates_db = self._load_rates_db()
+        self._fallback_db = None
 
-    def _load_rates_db(self) -> Dict:
-        """Load rates database from JSON file"""
+    def _load_seed_data(self) -> Dict:
+        """Load initial rate seed from JSON file if present, otherwise built-in defaults."""
         if os.path.exists(RATES_DB_PATH):
             try:
-                with open(RATES_DB_PATH, 'r') as f:
+                with open(RATES_DB_PATH, 'r', encoding='utf-8') as f:
                     return json.load(f)
             except (json.JSONDecodeError, IOError, OSError) as e:
-                logger.warning(f"Failed to load rates database: {e}")
+                logger.warning("Failed to load rates seed file: %s", e)
         return self._create_default_rates_db()
 
-    def _save_rates_db(self):
-        """Save rates database to JSON file"""
-        os.makedirs(os.path.dirname(RATES_DB_PATH), exist_ok=True)
-        with open(RATES_DB_PATH, 'w') as f:
-            json.dump(self.rates_db, f, indent=2)
+    def _ensure_seeded(self):
+        """Ensure DB rate tables contain initial seed records."""
+        if not has_app_context():
+            if self._fallback_db is None:
+                self._fallback_db = self._load_seed_data()
+            return
+
+        from app import db
+        from app.models.database import MaterialRate, LaborRate, PriceAlert
+
+        if MaterialRate.query.first() is not None and LaborRate.query.first() is not None:
+            return
+
+        seed = self._load_seed_data()
+        if MaterialRate.query.first() is None:
+            for mat_id, m in seed.get('materials', {}).items():
+                db.session.add(MaterialRate(
+                    material_id=mat_id,
+                    name=m.get('name', mat_id),
+                    category=m.get('category', 'other'),
+                    unit=m.get('unit', 'unit'),
+                    brand_rates=m.get('brand_rates', {}),
+                    regional_rates=m.get('regional_rates', {}),
+                    history=m.get('history', []),
+                    alert_threshold=float(m.get('alert_threshold', 5)),
+                ))
+
+        if LaborRate.query.first() is None:
+            for lab_id, lab in seed.get('labor', {}).items():
+                db.session.add(LaborRate(
+                    labor_id=lab_id,
+                    name=lab.get('name', lab_id),
+                    unit=lab.get('unit', 'Per Day'),
+                    regional_rates=lab.get('regional_rates', {}),
+                    history=lab.get('history', []),
+                ))
+
+        if PriceAlert.query.first() is None:
+            for a in seed.get('alerts', []):
+                uid = a.get('id') or f"alert_seed_{a.get('material_id', 'x')}"
+                db.session.add(PriceAlert(
+                    alert_uid=uid,
+                    material_id=a.get('material_id', ''),
+                    alert_type=a.get('type', 'price_increase'),
+                    old_rate=float(a.get('old_rate', 0)),
+                    new_rate=float(a.get('new_rate', 0)),
+                    change_percent=float(a.get('change_percent', 0)),
+                    threshold=float(a.get('threshold', 5)),
+                    date_label=a.get('date', ''),
+                    read=bool(a.get('read', False)),
+                ))
+
+        db.session.commit()
+        logger.info("Seeded initial material and labor rates into database")
 
     def _create_default_rates_db(self) -> Dict:
         """Create default rates database with current market rates"""
@@ -593,33 +642,41 @@ class MaterialRateService:
             ]
         }
 
-        self._save_rates_db_data(db)
         return db
-
-    def _save_rates_db_data(self, db):
-        """Save specific database data"""
-        os.makedirs(os.path.dirname(RATES_DB_PATH), exist_ok=True)
-        with open(RATES_DB_PATH, 'w') as f:
-            json.dump(db, f, indent=2)
 
     def get_all_materials(self) -> Dict:
         """Get all material rates"""
-        return self.rates_db.get('materials', {})
+        self._ensure_seeded()
+        if not has_app_context():
+            return self._fallback_db.get('materials', {})
+        from app.models.database import MaterialRate
+        rows = MaterialRate.query.all()
+        return {row.material_id: row.to_dict() for row in rows}
 
     def get_all_labor_rates(self) -> Dict:
         """Get all labor rates"""
-        return self.rates_db.get('labor', {})
+        self._ensure_seeded()
+        if not has_app_context():
+            return self._fallback_db.get('labor', {})
+        from app.models.database import LaborRate
+        rows = LaborRate.query.all()
+        return {row.labor_id: row.to_dict() for row in rows}
 
-    def get_material_rate(self, material_id: str, region: str = 'west') -> Dict:
+    def get_material_rate(self, material_id: str, region: str = 'west') -> Optional[Dict]:
         """Get rate for a specific material in a region"""
-        material = self.rates_db.get('materials', {}).get(material_id)
+        self._ensure_seeded()
+        if not has_app_context():
+            material = self._fallback_db.get('materials', {}).get(material_id)
+        else:
+            from app.models.database import MaterialRate
+            row = MaterialRate.query.filter_by(material_id=material_id).first()
+            material = row.to_dict() if row else None
         if not material:
             return None
 
-        current_rate = material.get('regional_rates', {}).get(region,
-                       material.get('brand_rates', {}).get('Average', 0))
-
-        # Calculate trend
+        current_rate = material.get('regional_rates', {}).get(
+            region, material.get('brand_rates', {}).get('Average', 0)
+        )
         history = material.get('history', [])
         trend = self._calculate_trend(history)
 
@@ -636,9 +693,15 @@ class MaterialRateService:
             'alert_threshold': material.get('alert_threshold', 5)
         }
 
-    def get_labor_rate(self, labor_type: str, region: str = 'west') -> Dict:
+    def get_labor_rate(self, labor_type: str, region: str = 'west') -> Optional[Dict]:
         """Get labor rate for a specific type in a region"""
-        labor = self.rates_db.get('labor', {}).get(labor_type)
+        self._ensure_seeded()
+        if not has_app_context():
+            labor = self._fallback_db.get('labor', {}).get(labor_type)
+        else:
+            from app.models.database import LaborRate
+            row = LaborRate.query.filter_by(labor_id=labor_type).first()
+            labor = row.to_dict() if row else None
         if not labor:
             return None
 
@@ -689,100 +752,130 @@ class MaterialRateService:
         }
 
     def update_material_rate(self, material_id: str, new_rate: float, region: str = None) -> Dict:
-        """Update a material rate and track history"""
-        material = self.rates_db.get('materials', {}).get(material_id)
-        if not material:
+        """Update a material rate and track history in database."""
+        self._ensure_seeded()
+        today = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+        if not has_app_context():
+            material = self._fallback_db.get('materials', {}).get(material_id)
+            if not material:
+                return {'success': False, 'error': 'Material not found'}
+            old_rate = material.get('brand_rates', {}).get('Average', 0)
+            if region:
+                material['regional_rates'][region] = new_rate
+            else:
+                material['brand_rates']['Average'] = new_rate
+                ratio = new_rate / old_rate if old_rate > 0 else 1
+                for r in material['regional_rates']:
+                    material['regional_rates'][r] = round(material['regional_rates'][r] * ratio, 2)
+            material['history'].append({'date': today, 'rate': new_rate})
+            return {'success': True, 'old_rate': old_rate, 'new_rate': new_rate, 'alert': None}
+
+        from app import db
+        from app.models.database import MaterialRate, PriceAlert
+
+        row = MaterialRate.query.filter_by(material_id=material_id).first()
+        if not row:
             return {'success': False, 'error': 'Material not found'}
 
-        today = datetime.now().strftime('%Y-%m-%d')
-        old_rate = material.get('brand_rates', {}).get('Average', 0)
+        brand_rates = dict(row.brand_rates or {})
+        regional_rates = dict(row.regional_rates or {})
+        history = list(row.history or [])
 
-        # Update rate
+        old_rate = regional_rates.get(region, brand_rates.get('Average', 0)) if region else brand_rates.get('Average', 0)
+
         if region:
-            material['regional_rates'][region] = new_rate
+            regional_rates[region] = new_rate
         else:
-            material['brand_rates']['Average'] = new_rate
-            # Update all regional rates proportionally
-            ratio = new_rate / old_rate if old_rate > 0 else 1
-            for r in material['regional_rates']:
-                material['regional_rates'][r] = round(material['regional_rates'][r] * ratio, 2)
+            avg_old = brand_rates.get('Average', 0)
+            brand_rates['Average'] = new_rate
+            ratio = new_rate / avg_old if avg_old > 0 else 1
+            for r in regional_rates:
+                regional_rates[r] = round(regional_rates[r] * ratio, 2)
 
-        # Add to history
-        material['history'].append({'date': today, 'rate': new_rate})
+        history.append({'date': today, 'rate': new_rate})
+        row.brand_rates = brand_rates
+        row.regional_rates = regional_rates
+        row.history = history
 
-        # Check for alert
-        alert = self._check_price_alert(material_id, old_rate, new_rate, material.get('alert_threshold', 5))
+        alert_dict = None
+        if old_rate > 0:
+            change_percent = abs((new_rate - old_rate) / old_rate) * 100
+            if change_percent >= row.alert_threshold:
+                now = datetime.now(timezone.utc)
+                alert = PriceAlert(
+                    alert_uid=f"alert_{now.strftime('%Y%m%d%H%M%S%f')}",
+                    material_id=material_id,
+                    alert_type='price_increase' if new_rate > old_rate else 'price_decrease',
+                    old_rate=old_rate,
+                    new_rate=new_rate,
+                    change_percent=round(change_percent, 2),
+                    threshold=row.alert_threshold,
+                    date_label=now.strftime('%Y-%m-%d %H:%M'),
+                    read=False,
+                )
+                db.session.add(alert)
+                alert_dict = alert.to_dict()
 
-        # Update database
-        self.rates_db['materials'][material_id] = material
-        self.rates_db['last_updated'] = today
-        self._save_rates_db()
-
+        db.session.commit()
         return {
             'success': True,
             'old_rate': old_rate,
             'new_rate': new_rate,
-            'alert': alert
+            'alert': alert_dict
         }
-
-    def _check_price_alert(self, material_id: str, old_rate: float, new_rate: float, threshold: float) -> Optional[Dict]:
-        """Check if price change exceeds threshold and create alert"""
-        if old_rate == 0:
-            return None
-
-        change_percent = abs((new_rate - old_rate) / old_rate) * 100
-
-        if change_percent >= threshold:
-            alert = {
-                'id': f"alert_{datetime.now().strftime('%Y%m%d%H%M%S')}",
-                'material_id': material_id,
-                'type': 'price_increase' if new_rate > old_rate else 'price_decrease',
-                'old_rate': old_rate,
-                'new_rate': new_rate,
-                'change_percent': round(change_percent, 2),
-                'threshold': threshold,
-                'date': datetime.now().strftime('%Y-%m-%d %H:%M'),
-                'read': False
-            }
-
-            self.rates_db['alerts'].insert(0, alert)
-            # Keep only last 50 alerts
-            self.rates_db['alerts'] = self.rates_db['alerts'][:50]
-
-            return alert
-
-        return None
 
     def get_alerts(self, unread_only: bool = False) -> List[Dict]:
         """Get price change alerts"""
-        alerts = self.rates_db.get('alerts', [])
+        self._ensure_seeded()
+        if not has_app_context():
+            alerts = self._fallback_db.get('alerts', [])
+            return [a for a in alerts if not a.get('read', False)] if unread_only else alerts
+
+        from app.models.database import PriceAlert
+        query = PriceAlert.query
         if unread_only:
-            alerts = [a for a in alerts if not a.get('read', False)]
-        return alerts
+            query = query.filter_by(read=False)
+        alerts = query.order_by(PriceAlert.created_at.desc()).limit(50).all()
+        return [a.to_dict() for a in alerts]
 
     def mark_alert_read(self, alert_id: str):
         """Mark an alert as read"""
-        for alert in self.rates_db.get('alerts', []):
-            if alert.get('id') == alert_id:
-                alert['read'] = True
-                self._save_rates_db()
-                break
+        self._ensure_seeded()
+        if not has_app_context():
+            for alert in self._fallback_db.get('alerts', []):
+                if alert.get('id') == alert_id:
+                    alert['read'] = True
+                    break
+            return
+
+        from app import db
+        from app.models.database import PriceAlert
+        alert = PriceAlert.query.filter_by(alert_uid=alert_id).first()
+        if alert:
+            alert.read = True
+            db.session.commit()
 
     def get_rates_summary(self, region: str = 'west') -> Dict:
         """Get summary of all rates for a region"""
+        self._ensure_seeded()
+        materials_dict = self.get_all_materials()
+        labor_dict = self.get_all_labor_rates()
+        unread_alerts = self.get_alerts(unread_only=True)
+
         summary = {
             'region': region,
             'region_name': self.REGIONS.get(region, region),
-            'last_updated': self.rates_db.get('last_updated'),
+            'last_updated': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
             'materials': {},
             'labor': {},
-            'alerts_count': len([a for a in self.rates_db.get('alerts', []) if not a.get('read', False)])
+            'alerts_count': len(unread_alerts)
         }
 
-        # Materials summary
-        for mat_id, material in self.rates_db.get('materials', {}).items():
-            rate = material.get('regional_rates', {}).get(region,
-                   material.get('brand_rates', {}).get('Average', 0))
+        for mat_id, material in materials_dict.items():
+            rate = material.get('regional_rates', {}).get(
+                region, material.get('brand_rates', {}).get('Average', 0)
+            )
             trend = self._calculate_trend(material.get('history', []))
 
             summary['materials'][mat_id] = {
@@ -794,8 +887,7 @@ class MaterialRateService:
                 'change_percent': trend['change_percent']
             }
 
-        # Labor summary
-        for labor_id, labor in self.rates_db.get('labor', {}).items():
+        for labor_id, labor in labor_dict.items():
             rate = labor.get('regional_rates', {}).get(region, 0)
             trend = self._calculate_trend(labor.get('history', []))
 

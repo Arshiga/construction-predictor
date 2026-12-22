@@ -17,7 +17,7 @@
                     <i class="fas fa-landmark"></i>
                 </div>
                 <div class="header-text">
-                    <h1 data-i18n="app_title">Government Construction Cost & Delay Predictor</h1>
+                    <h1><span data-i18n="app_title">Government Construction Cost & Delay Predictor</span> <span style="font-size:0.72rem; background:rgba(243,156,18,0.9); color:#fff; padding:2px 8px; border-radius:12px; vertical-align:middle; margin-left:6px; font-weight:600;">FREE BETA</span></h1>
                     <p class="subtitle" data-i18n="app_subtitle">AI-Powered Estimation System for Government Contractors</p>
                 </div>
                 <div class="language-selector-wrapper" style="margin-left:auto; display:flex; align-items:center; gap:8px;">
@@ -27,6 +27,11 @@
                         <option value="hi" style="color:#333;">हिन्दी (Hindi)</option>
                         <option value="ta" style="color:#333;">தமிழ் (Tamil)</option>
                     </select>
+                </div>
+                <div id="auth-header-controls" class="auth-header-controls">
+                    <button type="button" class="auth-pill-btn" onclick="openAuthModal('login')">
+                        <i class="fas fa-user-circle"></i> Sign In
+                    </button>
                 </div>
             </div>
             <div class="header-stats" id="header-stats">
@@ -487,7 +492,7 @@
                                         <th>Current Rate</th>
                                         <th>Trend</th>
                                         <th>6M Change</th>
-                                        <th>Action</th>
+                                        <th id="materials-action-col" class="hidden">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="materials-tbody">
@@ -1956,9 +1961,14 @@
     </div>
 
     <footer class="govt-footer">
-        <p><i class="fas fa-landmark"></i> Government Construction Cost & Delay Prediction System</p>
+        <p><i class="fas fa-landmark"></i> Government Construction Cost & Delay Prediction System &middot; Free Beta</p>
         <p class="footer-note" data-i18n="footer_for_contractors">For Government Contractors | Predictions are estimates for tendering purposes only</p>
         <p class="footer-disclaimer" data-i18n="footer_disclaimer">This tool is meant for estimation purposes. Actual costs may vary based on site conditions and government rates.</p>
+        <p class="footer-legal" style="margin-top:10px; font-size:0.85rem;">
+            <a href="/terms" style="color:inherit; margin:0 8px;">Terms of Service</a> &middot;
+            <a href="/privacy" style="color:inherit; margin:0 8px;">Privacy Policy</a> &middot;
+            <a href="/disclaimer" style="color:inherit; margin:0 8px;">Engineering Estimate Disclaimer</a>
+        </p>
     </footer>
 
     <!-- PDF Branding Modal -->
@@ -1992,6 +2002,52 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <!-- Account Auth Modal -->
+    <div id="auth-modal" class="modal hidden">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="auth-modal-title"><i class="fas fa-user-shield"></i> Sign In to Your Workspace</h3>
+                <button class="close-modal" onclick="closeAuthModal()">&times;</button>
+            </div>
+            <form id="auth-form" onsubmit="handleAuthSubmit(event)">
+                <div class="modal-body">
+                    <div class="auth-tabs">
+                        <button type="button" class="auth-tab-btn active" id="auth-tab-login" onclick="switchAuthTab('login')">Sign In</button>
+                        <button type="button" class="auth-tab-btn" id="auth-tab-register" onclick="switchAuthTab('register')">Create Account</button>
+                    </div>
+                    <div id="auth-error-msg" class="auth-error-msg hidden"></div>
+                    <div id="auth-register-fields" class="hidden">
+                        <div class="form-group">
+                            <label for="auth-full-name"><i class="fas fa-user"></i> Full Name</label>
+                            <input type="text" id="auth-full-name" placeholder="e.g., Rajesh Kumar" maxlength="120">
+                        </div>
+                        <div class="form-group">
+                            <label for="auth-company-name"><i class="fas fa-building"></i> Company / Firm Name (Optional)</label>
+                            <input type="text" id="auth-company-name" placeholder="e.g., Kumar Infra Contractors" maxlength="200">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="auth-email"><i class="fas fa-envelope"></i> Email Address</label>
+                        <input type="email" id="auth-email" placeholder="you@company.com" required maxlength="255">
+                    </div>
+                    <div class="form-group">
+                        <label for="auth-password"><i class="fas fa-lock"></i> Password</label>
+                        <input type="password" id="auth-password" placeholder="Minimum 8 characters" required minlength="8" maxlength="128">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" onclick="closeAuthModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="auth-submit-btn">Sign In</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/modules/core.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/modules/dashboard.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/modules/predictor.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/modules/projects.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/modules/rates.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/modules/calculator.js') }}"></script>
 </body>
 </html>

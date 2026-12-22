@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.pdf
+.env
+.git/
+.pytest_cache/
+tests/
+logs/
+trained_models/
+data/live_prices_cache.json
