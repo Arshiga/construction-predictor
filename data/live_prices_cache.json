@@ -7,7 +7,7 @@
       "change_percent": 4.15,
       "trend": "up",
       "source": "Market Index",
-      "timestamp": "2026-12-15T17:27:36.225127"
+      "timestamp": "2026-12-15T18:08:16.746324"
     },
     "steel_tmt_fe550": {
       "price": 81.24,
@@ -16,7 +16,7 @@
       "change_percent": 4.15,
       "trend": "up",
       "source": "Market Index",
-      "timestamp": "2026-12-15T17:27:36.225163"
+      "timestamp": "2026-12-15T18:08:16.746356"
     },
     "steel_structural": {
       "price": 78.12,
@@ -25,7 +25,7 @@
       "change_percent": 4.16,
       "trend": "up",
       "source": "Market Index",
-      "timestamp": "2026-12-15T17:27:36.225182"
+      "timestamp": "2026-12-15T18:08:16.746373"
     },
     "cement_opc_43": {
       "price": 391.91,
@@ -34,7 +34,7 @@
       "change_percent": 3.13,
       "trend": "up",
       "source": "Market Index",
-      "timestamp": "2026-12-15T17:27:36.354903"
+      "timestamp": "2026-12-15T18:08:17.534393"
     },
     "cement_opc_53": {
       "price": 412.53,
@@ -43,7 +43,7 @@
       "change_percent": 3.13,
       "trend": "up",
       "source": "Market Index",
-      "timestamp": "2026-12-15T17:27:36.354938"
+      "timestamp": "2026-12-15T18:08:17.534426"
     },
     "cement_ppc": {
       "price": 381.59,
@@ -52,7 +52,7 @@
       "change_percent": 3.13,
       "trend": "up",
       "source": "Market Index",
-      "timestamp": "2026-12-15T17:27:36.354955"
+      "timestamp": "2026-12-15T18:08:17.534443"
     },
     "river_sand": {
       "price": 2358.79,
@@ -61,7 +61,7 @@
       "change_percent": 7.22,
       "trend": "up",
       "source": "Regional Survey",
-      "timestamp": "2026-12-15T17:27:36.355100"
+      "timestamp": "2026-12-15T18:08:17.535599"
     },
     "m_sand": {
       "price": 1608.27,
@@ -70,7 +70,7 @@
       "change_percent": 7.22,
       "trend": "up",
       "source": "Regional Survey",
-      "timestamp": "2026-12-15T17:27:36.355118"
+      "timestamp": "2026-12-15T18:08:17.535693"
     },
     "aggregate_20mm": {
       "price": 1929.92,
@@ -79,7 +79,7 @@
       "change_percent": 7.22,
       "trend": "up",
       "source": "Regional Survey",
-      "timestamp": "2026-12-15T17:27:36.355133"
+      "timestamp": "2026-12-15T18:08:17.535712"
     },
     "aggregate_40mm": {
       "price": 1822.7,
@@ -88,7 +88,7 @@
       "change_percent": 7.22,
       "trend": "up",
       "source": "Regional Survey",
-      "timestamp": "2026-12-15T17:27:36.355146"
+      "timestamp": "2026-12-15T18:08:17.535730"
     },
     "brick_first_class": {
       "price": 8679.54,
@@ -97,7 +97,7 @@
       "change_percent": 2.11,
       "trend": "up",
       "source": "Market Survey",
-      "timestamp": "2026-12-15T17:27:36.355173"
+      "timestamp": "2026-12-15T18:08:17.535763"
     },
     "fly_ash_brick": {
       "price": 5616.17,
@@ -106,7 +106,7 @@
       "change_percent": 2.11,
       "trend": "up",
       "source": "Market Survey",
-      "timestamp": "2026-12-15T17:27:36.355189"
+      "timestamp": "2026-12-15T18:08:17.535781"
     },
     "aac_block": {
       "price": 4084.49,
@@ -115,7 +115,7 @@
       "change_percent": 2.11,
       "trend": "up",
       "source": "Market Survey",
-      "timestamp": "2026-12-15T17:27:36.355202"
+      "timestamp": "2026-12-15T18:08:17.535795"
     },
     "bitumen_vg30": {
       "price": 49958.39,
@@ -124,9 +124,9 @@
       "change_percent": 5.18,
       "trend": "up",
       "source": "Commodity Index",
-      "timestamp": "2026-12-15T17:27:36.355226"
+      "timestamp": "2026-12-15T18:08:17.535819"
     }
   },
-  "last_updated": "2026-12-15T17:27:36.355256",
+  "last_updated": "2026-12-15T18:08:17.535837",
   "source": "live"
 }
