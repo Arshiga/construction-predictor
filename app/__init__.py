@@ -67,12 +67,13 @@ def create_app(config_class=Config, config_overrides=None):
     migrate.init_app(app, db)
     limiter.init_app(app)
 
-    from app.routes import predictions, projects, rates, admin, auth
+    from app.routes import predictions, projects, rates, admin, auth, tenders
     app.register_blueprint(auth.bp)
     app.register_blueprint(predictions.bp)
     app.register_blueprint(projects.bp)
     app.register_blueprint(rates.bp)
     app.register_blueprint(admin.bp)
+    app.register_blueprint(tenders.bp)
 
     from app.routes.main import main_bp
     app.register_blueprint(main_bp)

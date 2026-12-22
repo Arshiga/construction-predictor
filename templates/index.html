@@ -60,6 +60,9 @@
             <button class="tab-btn" data-tab="predict" data-i18n="new_prediction">
                 <i class="fas fa-calculator"></i> New Prediction
             </button>
+            <button class="tab-btn" data-tab="transport-tender">
+                <i class="fas fa-truck"></i> Rate-Contract Tender
+            </button>
             <button class="tab-btn" data-tab="live-rates" data-i18n="live_rates">
                 <i class="fas fa-rupee-sign"></i> Live Rates
                 <span class="alert-badge hidden" id="rates-alert-badge">!</span>
@@ -1958,6 +1961,134 @@
                 </div>
             </div>
         </section>
+
+        <!-- Transport / Rate-Contract Tender Tab -->
+        <section id="transport-tender" class="tab-content">
+            <div class="section-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                    <h2><i class="fas fa-truck"></i> Transport &amp; Rate-Contract Tender Analyzer</h2>
+                    <p class="section-desc">Multi-input parser (Tamil/English PDF + Read-Only Excel BOQ + e-Procurement Portal), Contradiction Auditor, and Bottom-Up OPEX Pricing.</p>
+                </div>
+                <button type="button" class="btn btn-secondary" onclick="loadSampleTNAavinPreset()">
+                    <i class="fas fa-flask"></i> Load TN Aavin MDR Reference
+                </button>
+            </div>
+
+            <form id="tt-form" onsubmit="analyzeRateContractTender(event)" class="tt-form-wrap">
+                <div class="tt-card">
+                    <h3>1. Domain &amp; Portal Metadata</h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="tt-tender-type">Tender Domain</label>
+                            <select id="tt-tender-type">
+                                <option value="transport_rate_contract">Transport / Milk Distribution Rate Contract</option>
+                                <option value="generic_service">Generic Service Contract (Stub)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="tt-boq-authority">Inviting Authority</label>
+                            <input type="text" id="tt-boq-authority" placeholder="e.g., GM, Kanyakumari DCMPU Ltd.">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="tt-portal-text">Paste Portal TenderInfoDetails (or key: value lines)</label>
+                        <textarea id="tt-portal-text" rows="5" placeholder="Paste Title, Tender Value, EMD, Period of Work, Location, Pincode, Critical Dates..."></textarea>
+                    </div>
+                </div>
+
+                <div class="tt-card">
+                    <h3>2. Read-Only Excel BOQ &amp; Bilingual Tamil/English PDF</h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="tt-boq-file">Upload BOQ Excel (.xlsx / .xlsm / .xls — Read-Only)</label>
+                            <input type="file" id="tt-boq-file" accept=".xlsx,.xlsm,.xls">
+                        </div>
+                        <div class="form-group">
+                            <label for="tt-pdf-file">Upload Tender Notice PDF (Tamil / English)</label>
+                            <input type="file" id="tt-pdf-file" accept=".pdf">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="tt-boq-work">BOQ Work Name</label>
+                            <input type="text" id="tt-boq-work" placeholder="e.g., MDR Route - TOWN II">
+                        </div>
+                        <div class="form-group">
+                            <label for="tt-boq-contract-no">BOQ Contract No.</label>
+                            <input type="text" id="tt-boq-contract-no" placeholder="e.g., 3171/Mkg/2026/Town2">
+                        </div>
+                        <div class="form-group">
+                            <label for="tt-boq-qty">BOQ Quantity</label>
+                            <input type="number" step="0.01" id="tt-boq-qty" value="1">
+                        </div>
+                        <div class="form-group">
+                            <label for="tt-boq-units">BOQ Units</label>
+                            <input type="text" id="tt-boq-units" value="Trip Basis">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" id="tt-boq-hidden-cols"> BOQ has hidden tax/calculation columns between Basic Rate &amp; Total</label>
+                    </div>
+                    <div class="form-group">
+                        <label for="tt-pdf-text">Or Paste Extracted Tamil/English PDF Clauses</label>
+                        <textarea id="tt-pdf-text" rows="5" placeholder="Paste Tamil / English clauses from Annexure-1, 2, 3, Form-1, 2, 3..."></textarea>
+                    </div>
+                </div>
+
+                <div class="tt-card">
+                    <h3>3. Route &amp; Fleet Operational Inputs (Required to Unlock Bid Rate)</h3>
+                    <div class="tt-inputs-grid">
+                        <div class="form-group"><label for="tt-route-km">Route Distance (km / trip) *</label><input type="number" step="0.1" min="0" id="tt-route-km" placeholder="Required"></div>
+                        <div class="form-group"><label for="tt-trips-per-day">Trips per Day *</label><input type="number" step="0.5" min="0" id="tt-trips-per-day" placeholder="e.g., 1 or 2"></div>
+                        <div class="form-group"><label for="tt-diesel-price">Diesel Price (Rs./L) *</label><input type="number" step="0.1" min="0" id="tt-diesel-price" placeholder="e.g., 94.5"></div>
+                        <div class="form-group"><label for="tt-mileage">PUF Vehicle Mileage (km/L) *</label><input type="number" step="0.1" min="0" id="tt-mileage" placeholder="e.g., 9.5"></div>
+                        <div class="form-group"><label for="tt-driver-wage">Driver Wage (Rs./mo)</label><input type="number" min="0" id="tt-driver-wage" value="20000"></div>
+                        <div class="form-group"><label for="tt-helper-wage">Helper Wage (Rs./mo)</label><input type="number" min="0" id="tt-helper-wage" value="14000"></div>
+                        <div class="form-group"><label for="tt-loader-cost">Loading/Unloading (Rs./trip)</label><input type="number" min="0" id="tt-loader-cost" value="150"></div>
+                        <div class="form-group"><label for="tt-toll-cost">Tolls (Rs./trip)</label><input type="number" min="0" id="tt-toll-cost" value="0"></div>
+                        <div class="form-group"><label for="tt-maint-monthly">Maintenance (Rs./mo)</label><input type="number" min="0" id="tt-maint-monthly" value="6000"></div>
+                        <div class="form-group"><label for="tt-tyre-per-km">Tyre Wear (Rs./km)</label><input type="number" step="0.1" min="0" id="tt-tyre-per-km" value="1.5"></div>
+                        <div class="form-group"><label for="tt-motor-ins">Motor Insurance (Rs./yr)</label><input type="number" min="0" id="tt-motor-ins" value="28000"></div>
+                        <div class="form-group"><label for="tt-transit-ins">Transit Insurance (Rs./yr)</label><input type="number" min="0" id="tt-transit-ins" value="12000"></div>
+                        <div class="form-group"><label for="tt-tax-fc">Road Tax / FC / Permit (Rs./yr)</label><input type="number" min="0" id="tt-tax-fc" value="18000"></div>
+                        <div class="form-group"><label for="tt-emi-monthly">Vehicle EMI / Depr (Rs./mo)</label><input type="number" min="0" id="tt-emi-monthly" value="28000"></div>
+                        <div class="form-group"><label for="tt-puf-capex">PUF 60-80mm Capex (Rs.)</label><input type="number" min="0" id="tt-puf-capex" value="180000"></div>
+                        <div class="form-group"><label for="tt-fittings-capex">Logo/Mailbox/FSSAI (Rs.)</label><input type="number" min="0" id="tt-fittings-capex" value="15000"></div>
+                        <div class="form-group"><label for="tt-wc-interest">Working Capital Int. (%)</label><input type="number" step="0.5" min="0" id="tt-wc-interest" value="12"></div>
+                        <div class="form-group"><label for="tt-billing-delay">Billing Lag (Days)</label><input type="number" min="0" id="tt-billing-delay" value="20"></div>
+                        <div class="form-group"><label for="tt-target-margin">Fair Margin Target (%)</label><input type="number" step="0.5" min="0" id="tt-target-margin" value="12"></div>
+                        <div class="form-group" style="display:flex; align-items:center;"><label><input type="checkbox" id="tt-epf-esi" checked> Apply EPF &amp; ESI (16.25%)</label></div>
+                    </div>
+                    <div style="display:flex; gap:10px; margin-top:14px; flex-wrap:wrap;">
+                        <button type="submit" id="tt-analyze-btn" class="btn btn-primary">
+                            <i class="fas fa-search-dollar"></i> Parse, Audit &amp; Price Tender
+                        </button>
+                        <button type="button" class="btn btn-secondary" onclick="recalculateTenderPricing()">
+                            <i class="fas fa-sync-alt"></i> Recalculate Bid Rate
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            <div id="tt-results-container" class="hidden" style="margin-top:20px;">
+                <div class="tt-card">
+                    <h3>Extracted Tender Summary</h3>
+                    <div id="tt-extracted-summary" class="tt-kv-grid"></div>
+                </div>
+                <div class="tt-card">
+                    <h3>Pricing, Sensitivity &amp; Cash-Flow Analysis</h3>
+                    <div id="tt-pricing-panel"></div>
+                </div>
+                <div class="tt-card">
+                    <h3>Contradiction Audit &amp; Pre-Bid Questions</h3>
+                    <div id="tt-audit-panel"></div>
+                </div>
+                <div class="tt-card">
+                    <h3>Penalty &amp; Termination Schedule</h3>
+                    <div id="tt-penalties-panel"></div>
+                </div>
+            </div>
+        </section>
     </div>
 
     <footer class="govt-footer">
@@ -2049,5 +2180,6 @@
     <script src="{{ url_for('static', filename='js/modules/projects.js') }}"></script>
     <script src="{{ url_for('static', filename='js/modules/rates.js') }}"></script>
     <script src="{{ url_for('static', filename='js/modules/calculator.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/modules/tenders.js') }}"></script>
 </body>
 </html>
