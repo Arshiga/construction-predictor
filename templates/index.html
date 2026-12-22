@@ -2088,6 +2088,13 @@
                     <div id="tt-penalties-panel"></div>
                 </div>
             </div>
+
+            <div class="tt-card" style="margin-top:20px;">
+                <h3>Saved Rate-Contract Tenders</h3>
+                <div id="tt-saved-tenders-list" class="tt-kv-grid">
+                    <p class="empty-state">Sign in to view and reload your saved rate-contract tenders.</p>
+                </div>
+            </div>
         </section>
     </div>
 
@@ -2129,6 +2136,20 @@
                 <button class="btn btn-primary" id="pdf-generate-btn" onclick="generatePdfReport()">
                     <i class="fas fa-file-pdf"></i> Generate PDF
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Prediction Details Modal -->
+    <div id="prediction-details-modal" class="modal hidden">
+        <div class="modal-content" style="max-width: 680px;">
+            <div class="modal-header">
+                <h3><i class="fas fa-chart-line"></i> Prediction Details</h3>
+                <button class="close-modal" onclick="closePredictionDetailsModal()">&times;</button>
+            </div>
+            <div class="modal-body" id="prediction-details-body"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closePredictionDetailsModal()">Close</button>
             </div>
         </div>
     </div>

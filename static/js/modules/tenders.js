@@ -1,6 +1,7 @@
 // Transport & Rate-Contract Tender Module (Multi-input parser, Auditor, Bottom-up OPEX)
 
 let activeTenderId = null;
+let lastTenderAnalysisData = null;
 
 function provenanceBadge(kind) {
     const map = {
@@ -169,6 +170,7 @@ async function recalculateTenderPricing() {
 }
 
 function renderTenderAnalysisResult(data) {
+    lastTenderAnalysisData = data;
     const container = document.getElementById('tt-results-container');
     if (!container) return;
     container.classList.remove('hidden');
@@ -192,7 +194,135 @@ function renderTenderAnalysisResult(data) {
     renderPricingSection(data.pricing);
     renderDiscrepanciesSection(data.audit);
     renderPenaltiesSection(data.penalties || []);
+    loadSavedTenders();
     container.scrollIntoView({ behavior: 'smooth' });
+}
+
+async function copyPreBidQuestions() {
+    const questions = lastTenderAnalysisData?.audit?.pre_bid_questions || [];
+    if (!questions.length) {
+        alert('No pre-bid questions to copy.');
+        return;
+    }
+    const text = questions.map(q => `${q.index}. [${q.severity}] ${q.question}`).join('\n');
+    try {
+        await navigator.clipboard.writeText(text);
+        alert('Pre-Bid clarification questions copied to clipboard.');
+    } catch (e) {
+        alert(text);
+    }
+}
+
+function downloadTenderSummary() {
+    if (!lastTenderAnalysisData) {
+        alert('Analyze a tender first.');
+        return;
+    }
+    const d = lastTenderAnalysisData;
+    const lines = [
+        `TENDER ANALYSIS & PRE-BID REPORT`,
+        `Title: ${d.portal?.title || d.tender?.title || 'N/A'}`,
+        `Contract No: ${d.boq?.contract_no || d.tender?.contract_no || 'N/A'}`,
+        `Portal Tender Value: ${d.financials?.tender_value_inr || 'N/A'}`,
+        `EMD / SD: ${d.financials?.emd_amount_inr || 'N/A'} / ${d.financials?.security_deposit_inr || 'N/A'}`,
+        ``,
+        `--- PRICING STATUS: ${d.pricing?.status} (${d.pricing?.confidence}) ---`,
+    ];
+    if (d.pricing?.status === 'OK') {
+        lines.push(`Break-even / Trip: Rs. ${d.pricing.break_even_rate_per_trip_inr}`);
+        lines.push(`Low / Fair / Safe: Rs. ${d.pricing.recommended_bid_tiers_inr?.low_margin_bid} / Rs. ${d.pricing.recommended_bid_tiers_inr?.fair_margin_bid} / Rs. ${d.pricing.recommended_bid_tiers_inr?.safe_margin_bid}`);
+    } else {
+        lines.push(`Missing Required Inputs: ${(d.pricing?.missing_required_inputs || []).join(', ')}`);
+    }
+    lines.push('', '--- PRE-BID CLARIFICATION QUESTIONS ---');
+    (d.audit?.pre_bid_questions || []).forEach(q => lines.push(`${q.index}. [${q.severity}] ${q.question}`));
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `tender_audit_${d.tender_id || 'report'}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+async function loadSavedTenders() {
+    const listEl = document.getElementById('tt-saved-tenders-list');
+    if (!listEl) return;
+    try {
+        const res = await fetch(`${API_BASE}/tenders`);
+        if (res.status === 401) {
+            listEl.innerHTML = '<p class="empty-state">Sign in to view and reload your saved rate-contract tenders.</p>';
+            return;
+        }
+        const tenders = await res.json();
+        if (!Array.isArray(tenders) || tenders.length === 0) {
+            listEl.innerHTML = '<p class="empty-state">No saved tenders yet.</p>';
+            return;
+        }
+        listEl.innerHTML = tenders.map(t => `
+            <div class="tt-kv" style="flex-direction:row; justify-content:space-between; align-items:center;">
+                <div>
+                    <strong>${escapeHtml(t.title)}</strong>
+                    <div style="font-size:0.8rem; color:#666;">${escapeHtml(t.contract_no || t.tender_ref_no || 'No Ref')} &middot; ${escapeHtml(t.tender_type)}</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="btn btn-sm btn-primary" onclick="openSavedTender(${Number(t.id)})">Open</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="deleteSavedTender(${Number(t.id)})"><i class="fas fa-trash"></i></button>
+                </div>
+            </div>
+        `).join('');
+    } catch (err) {
+        console.error('Saved tenders error:', err);
+    }
+}
+
+async function openSavedTender(tenderId) {
+    try {
+        const res = await fetch(`${API_BASE}/tenders/${tenderId}`);
+        if (!res.ok) return;
+        const detail = await res.json();
+        activeTenderId = tenderId;
+        const op = (detail.route_inputs && detail.route_inputs.length)
+            ? detail.route_inputs[detail.route_inputs.length - 1]
+            : {};
+        const priceRes = await fetch(`${API_BASE}/tenders/${tenderId}/price`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(op),
+        });
+        const priceJson = priceRes.ok ? await priceRes.json() : { pricing: null };
+        renderTenderAnalysisResult({
+            tender_id: tenderId,
+            tender: detail.tender,
+            portal: detail.tender,
+            boq: detail.tender?.boq_metadata || {},
+            financials: detail.financials,
+            penalties: detail.penalties,
+            audit: {
+                discrepancy_count: (detail.discrepancies || []).length,
+                high_severity_count: (detail.discrepancies || []).filter(d => d.severity === 'HIGH').length,
+                medium_severity_count: (detail.discrepancies || []).filter(d => d.severity === 'MEDIUM').length,
+                discrepancies: detail.discrepancies || [],
+                pre_bid_questions: (detail.discrepancies || [])
+                    .filter(d => d.pre_bid_question)
+                    .map((d, i) => ({ index: i + 1, code: d.code, severity: d.severity, question: d.pre_bid_question })),
+            },
+            pricing: priceJson.pricing,
+        });
+    } catch (err) {
+        console.error('Open saved tender error:', err);
+    }
+}
+
+async function deleteSavedTender(tenderId) {
+    if (!confirm('Delete this saved tender analysis?')) return;
+    try {
+        const res = await fetch(`${API_BASE}/tenders/${tenderId}`, { method: 'DELETE' });
+        if (res.ok) loadSavedTenders();
+    } catch (err) {
+        console.error('Delete tender error:', err);
+    }
 }
 
 function renderPricingSection(pricing) {
@@ -313,7 +443,17 @@ function renderDiscrepanciesSection(audit) {
     `).join('');
 
     el.innerHTML = `
-        <h4>Cross-Source Discrepancies & Compliance Traps (${Number(audit.discrepancy_count || 0)})</h4>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <h4>Cross-Source Discrepancies &amp; Compliance Traps (${Number(audit.discrepancy_count || 0)})</h4>
+            <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm btn-secondary" onclick="copyPreBidQuestions()">
+                    <i class="fas fa-copy"></i> Copy Pre-Bid Questions
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="downloadTenderSummary()">
+                    <i class="fas fa-download"></i> Export Report (.txt)
+                </button>
+            </div>
+        </div>
         <table class="tt-table">
             <thead><tr><th>Severity</th><th>Issue</th><th>Source A</th><th>Source B</th></tr></thead>
             <tbody>${rows || '<tr><td colspan="4">No discrepancies detected.</td></tr>'}</tbody>

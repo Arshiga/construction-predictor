@@ -384,7 +384,7 @@
                 renderFeedbacks(allFeedbacks);
             } catch (err) {
                 document.getElementById('feedback-list').innerHTML =
-                    '<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Error loading data</h3><p>' + err.message + '</p></div>';
+                    '<div class="empty-state"><i class="fas fa-exclamation-triangle"></i><h3>Error loading data</h3><p>' + escapeHtml(err.message || 'Unknown error') + '</p></div>';
             }
         }
 

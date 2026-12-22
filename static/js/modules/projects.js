@@ -154,49 +154,98 @@ async function deleteProject(projectId) {
 }
 
 // Load History
+let allHistoryPredictions = [];
+
+function renderHistoryRows(predictions) {
+    const tbody = document.getElementById('history-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+
+    if (!predictions || predictions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">No matching predictions found.</td></tr>';
+        return;
+    }
+
+    predictions.forEach(pred => {
+        const date = new Date(pred.created_at).toLocaleDateString();
+        const inputData = pred.input_data || {};
+        const costPerSqft = inputData.total_area_sqft ? pred.predicted_cost / inputData.total_area_sqft : 0;
+
+        tbody.innerHTML += `
+            <tr>
+                <td>${date}</td>
+                <td><span class="project-type" style="padding: 3px 10px; font-size: 0.8rem;">${escapeHtml(inputData.project_type || 'N/A')}</span></td>
+                <td>${Number(inputData.total_area_sqft || 0).toLocaleString()}</td>
+                <td>${formatCurrency(pred.predicted_cost)}</td>
+                <td>${formatCurrency(costPerSqft)}</td>
+                <td>${Number(pred.predicted_delay_days)} days</td>
+                <td><span style="color: ${pred.risk_score > 70 ? '#f44336' : pred.risk_score > 40 ? '#ff9800' : '#4caf50'}; font-weight: 600;">${Number(pred.risk_score).toFixed(0)}</span></td>
+                <td>
+                    <button class="btn btn-sm btn-secondary" onclick="viewPredictionDetails(${Number(pred.id)})" title="View Details">
+                        <i class="fas fa-eye"></i>
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+}
+
 async function loadHistory() {
     try {
         const response = await fetch(`${API_BASE}/predictions/history`);
         const predictions = await response.json();
-
-        const tbody = document.getElementById('history-tbody');
-        tbody.innerHTML = '';
-
-        if (predictions.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align: center;">No predictions yet.</td></tr>';
-            return;
-        }
-
-        predictions.forEach(pred => {
-            const date = new Date(pred.created_at).toLocaleDateString();
-            const inputData = pred.input_data || {};
-            const costPerSqft = inputData.total_area_sqft ? pred.predicted_cost / inputData.total_area_sqft : 0;
-
-            tbody.innerHTML += `
-                <tr>
-                    <td>${date}</td>
-                    <td><span class="project-type" style="padding: 3px 10px; font-size: 0.8rem;">${escapeHtml(inputData.project_type || 'N/A')}</span></td>
-                    <td>${Number(inputData.total_area_sqft || 0).toLocaleString()}</td>
-                    <td>${formatCurrency(pred.predicted_cost)}</td>
-                    <td>${formatCurrency(costPerSqft)}</td>
-                    <td>${Number(pred.predicted_delay_days)} days</td>
-                    <td><span style="color: ${pred.risk_score > 70 ? '#f44336' : pred.risk_score > 40 ? '#ff9800' : '#4caf50'}; font-weight: 600;">${Number(pred.risk_score).toFixed(0)}</span></td>
-                    <td>
-                        <button class="btn btn-sm btn-secondary" onclick="viewPredictionDetails(${Number(pred.id)})">
-                            <i class="fas fa-eye"></i>
-                        </button>
-                    </td>
-                </tr>
-            `;
-        });
+        allHistoryPredictions = Array.isArray(predictions) ? predictions : [];
+        renderHistoryRows(allHistoryPredictions);
     } catch (error) {
         console.error('Error loading history:', error);
     }
 }
 
-function viewPredictionDetails(predictionId) {
-    // Could open a modal or navigate to details
-    alert('Prediction details view coming soon!');
+async function viewPredictionDetails(predictionId) {
+    const modal = document.getElementById('prediction-details-modal');
+    const body = document.getElementById('prediction-details-body');
+    if (!modal || !body) return;
+
+    body.innerHTML = '<p><i class="fas fa-spinner fa-spin"></i> Loading details...</p>';
+    modal.classList.remove('hidden');
+
+    try {
+        const res = await fetch(`${API_BASE}/predictions/${predictionId}`);
+        if (!res.ok) {
+            body.innerHTML = '<p class="empty-state">Unable to load prediction details.</p>';
+            return;
+        }
+        const pred = await res.json();
+        const input = pred.input_data || {};
+        const risks = (pred.risk_factors || []).map(r =>
+            `<li><strong>[${escapeHtml(r.severity)}]</strong> ${escapeHtml(r.factor)}: ${escapeHtml(r.impact)}</li>`
+        ).join('');
+
+        body.innerHTML = `
+            <div class="tt-kv-grid">
+                <div class="tt-kv"><span>Predicted Cost</span><strong>${formatCurrency(pred.predicted_cost)}</strong></div>
+                <div class="tt-kv"><span>Cost Range</span><strong>${formatCurrency(pred.cost_lower_bound || pred.predicted_cost)} - ${formatCurrency(pred.cost_upper_bound || pred.predicted_cost)}</strong></div>
+                <div class="tt-kv"><span>Predicted Delay</span><strong>${Number(pred.predicted_delay_days)} days</strong></div>
+                <div class="tt-kv"><span>Risk Score</span><strong>${Number(pred.risk_score).toFixed(1)} / 100</strong></div>
+                <div class="tt-kv"><span>Project Type</span><strong>${escapeHtml(input.project_type || 'N/A')}</strong></div>
+                <div class="tt-kv"><span>Location</span><strong>${escapeHtml(input.location || 'N/A')}</strong></div>
+                <div class="tt-kv"><span>Area (sqft)</span><strong>${Number(input.total_area_sqft || 0).toLocaleString('en-IN')}</strong></div>
+                <div class="tt-kv"><span>Created</span><strong>${new Date(pred.created_at).toLocaleString()}</strong></div>
+            </div>
+            ${risks ? `<h4 style="margin-top:14px;">Risk Factors</h4><ul style="padding-left:18px; margin-top:6px;">${risks}</ul>` : ''}
+            <div style="margin-top:16px; display:flex; gap:10px; justify-content:flex-end;">
+                <a class="btn btn-primary btn-sm" href="${API_BASE}/predictions/${Number(pred.id)}/export/pdf" target="_blank" style="text-decoration:none;">
+                    <i class="fas fa-file-pdf"></i> Export PDF
+                </a>
+            </div>
+        `;
+    } catch (err) {
+        body.innerHTML = '<p class="empty-state">Error loading prediction details.</p>';
+    }
+}
+
+function closePredictionDetailsModal() {
+    document.getElementById('prediction-details-modal')?.classList.add('hidden');
 }
 
 // Compare Scenarios
@@ -247,15 +296,15 @@ function displayComparisonResult(result) {
     summary.innerHTML = `
         <div class="summary-item">
             <div class="label">Lowest Cost</div>
-            <div class="value">${result.summary.lowest_cost_scenario}</div>
+            <div class="value">${escapeHtml(result.summary.lowest_cost_scenario)}</div>
         </div>
         <div class="summary-item">
             <div class="label">Lowest Delay</div>
-            <div class="value">${result.summary.lowest_delay_scenario}</div>
+            <div class="value">${escapeHtml(result.summary.lowest_delay_scenario)}</div>
         </div>
         <div class="summary-item">
             <div class="label">Lowest Risk</div>
-            <div class="value">${result.summary.lowest_risk_scenario}</div>
+            <div class="value">${escapeHtml(result.summary.lowest_risk_scenario)}</div>
         </div>
         <div class="summary-item">
             <div class="label">Cost Range</div>
@@ -347,7 +396,7 @@ function displayComparisonResult(result) {
 
         return `
             <div class="scenario-result">
-                <h4><i class="fas fa-file-alt"></i> ${scenario.scenario_name}</h4>
+                <h4><i class="fas fa-file-alt"></i> ${escapeHtml(scenario.scenario_name)}</h4>
                 <div class="metric">
                     <span class="label">Predicted Cost</span>
                     <span class="value ${isBestCost ? 'best' : ''}">${formatCurrency(scenario.predicted_cost)} ${isBestCost ? '✓' : ''}</span>
@@ -492,8 +541,21 @@ function exportHistory() {
         });
 }
 
-function clearHistory() {
-    alert('Clear history feature requires backend implementation.');
+async function clearHistory() {
+    if (!confirm('Clear all of your saved prediction history? This cannot be undone.')) return;
+    try {
+        const res = await fetch(`${API_BASE}/predictions/history`, { method: 'DELETE' });
+        if (!res.ok) {
+            alert('Failed to clear history.');
+            return;
+        }
+        allHistoryPredictions = [];
+        renderHistoryRows([]);
+        if (typeof loadDashboard === 'function') loadDashboard();
+    } catch (err) {
+        console.error('Clear history error:', err);
+        alert('Failed to clear history.');
+    }
 }
 
 function exportAllData() {
@@ -501,6 +563,21 @@ function exportAllData() {
 }
 
 function applyHistoryFilters() {
-    alert('Filtering feature coming soon!');
+    const startVal = document.getElementById('history-start-date')?.value || '';
+    const endVal = document.getElementById('history-end-date')?.value || '';
+    const typeVal = document.getElementById('history-type-filter')?.value || 'all';
+
+    const startDate = startVal ? new Date(startVal + 'T00:00:00') : null;
+    const endDate = endVal ? new Date(endVal + 'T23:59:59') : null;
+
+    const filtered = allHistoryPredictions.filter(pred => {
+        const created = pred.created_at ? new Date(pred.created_at) : null;
+        if (startDate && created && created < startDate) return false;
+        if (endDate && created && created > endDate) return false;
+        if (typeVal !== 'all' && (pred.input_data?.project_type || '') !== typeVal) return false;
+        return true;
+    });
+
+    renderHistoryRows(filtered);
 }
 

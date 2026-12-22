@@ -9,9 +9,11 @@ import json
 import logging
 import os
 from flask import Blueprint, jsonify, request, session
+import pandas as pd
 from app import db, limiter
 from app.ml.predictor import DomainRouter
 from app.models.database import (
+    HistoricalTransportAward,
     RouteOperationalInput,
     Tender,
     TenderDiscrepancy,
@@ -19,6 +21,7 @@ from app.models.database import (
     TenderPenalty,
     TenderRequirement,
 )
+from app.routes.admin import admin_required
 from app.routes.auth import get_current_user, is_admin_session, login_required
 from app.services.auditor import audit_tender
 from app.services.tender_parsers import (
@@ -338,3 +341,92 @@ def get_tender_detail(tender_id: int):
         'discrepancies': [d.to_dict() for d in tender.discrepancies],
         'route_inputs': [ri.to_dict() for ri in tender.route_inputs],
     }), 200
+
+
+@bp.route('/<int:tender_id>', methods=['DELETE'])
+def delete_tender(tender_id: int):
+    """Delete a tender owned by the signed-in user or guest session."""
+    tender = db.session.get(Tender, tender_id)
+    if not tender:
+        return jsonify({'error': 'Tender not found'}), 404
+    if not _can_access_tender(tender):
+        return jsonify({'error': 'Forbidden'}), 403
+
+    db.session.delete(tender)
+    db.session.commit()
+    return jsonify({'success': True}), 200
+
+
+@bp.route('/awards/stats', methods=['GET'])
+def award_training_stats():
+    """Return count of real historical transport L1 awards and ML training readiness."""
+    count = HistoricalTransportAward.query.count()
+    return jsonify({
+        'award_count': count,
+        'min_required_for_ml': domain_router.transport_predictor.MIN_ML_TRAINING_ROWS,
+        'ml_loaded': domain_router.transport_predictor.ml_loaded,
+    }), 200
+
+
+@bp.route('/awards', methods=['POST'])
+@admin_required
+def add_historical_award():
+    """Record a verified historical L1 transport award and retrain ML when threshold is reached."""
+    data = request.get_json() or {}
+    required = ['authority', 'district', 'route_name', 'route_distance_km', 'diesel_price_at_bid', 'awarded_l1_rate_per_trip', 'awarded_year']
+    missing = [k for k in required if k not in data]
+    if missing:
+        return jsonify({'error': f'Missing required fields: {missing}'}), 400
+
+    try:
+        route_km = float(data['route_distance_km'])
+        diesel = float(data['diesel_price_at_bid'])
+        rate = float(data['awarded_l1_rate_per_trip'])
+        year = int(data['awarded_year'])
+        if route_km <= 0 or diesel <= 0 or rate <= 0:
+            return jsonify({'error': 'Numeric distance, diesel price, and awarded rate must be positive'}), 400
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid numeric value in award payload'}), 400
+
+    award = HistoricalTransportAward(
+        tender_ref_no=str(data.get('tender_ref_no') or '')[:120] or None,
+        authority=str(data['authority']).strip()[:250],
+        district=str(data['district']).strip()[:120],
+        route_name=str(data['route_name']).strip()[:150],
+        contract_duration_years=float(data.get('contract_duration_years', 2.0)),
+        tender_value_inr=float(data['tender_value_inr']) if data.get('tender_value_inr') else None,
+        route_distance_km=route_km,
+        trips_per_day=float(data.get('trips_per_day', 1.0)),
+        payload_tons=float(data.get('payload_tons', 2.5)),
+        puf_required=bool(data.get('puf_required', True)),
+        diesel_price_at_bid=diesel,
+        awarded_l1_rate_per_trip=rate,
+        awarded_year=year,
+        num_bidders=int(data['num_bidders']) if data.get('num_bidders') else None,
+    )
+    db.session.add(award)
+    db.session.commit()
+
+    train_status = None
+    all_awards = HistoricalTransportAward.query.all()
+    if len(all_awards) >= domain_router.transport_predictor.MIN_ML_TRAINING_ROWS:
+        df = pd.DataFrame([{
+            'contract_duration_years': a.contract_duration_years,
+            'tender_value_inr': a.tender_value_inr or 0.0,
+            'route_distance_km': a.route_distance_km,
+            'trips_per_day': a.trips_per_day,
+            'payload_tons': a.payload_tons,
+            'diesel_price_at_bid': a.diesel_price_at_bid,
+            'puf_required': a.puf_required,
+            'authority': a.authority,
+            'district': a.district,
+            'awarded_l1_rate_per_trip': a.awarded_l1_rate_per_trip,
+        } for a in all_awards])
+        train_status = domain_router.transport_predictor.train_from_awards(df)
+
+    return jsonify({
+        'success': True,
+        'award_id': award.id,
+        'total_awards': len(all_awards),
+        'ml_training': train_status,
+    }), 201

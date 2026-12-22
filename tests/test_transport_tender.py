@@ -282,10 +282,29 @@ def test_tenders_api_parse_price_and_isolation(tmp_path):
     assert price_resp.status_code == 200
     assert price_resp.get_json()['pricing']['status'] == 'OK'
 
-    # User B must not access User A's tender
+    # User B must not access or delete User A's tender
     assert client_b.post('/api/auth/register', json={
         'email': 'fleet_b@aavin-contractor.in',
         'password': 'StrongPassword123',
         'full_name': 'Fleet Beta',
     }).status_code == 201
     assert client_b.get(f'/api/tenders/{tender_id}').status_code == 403
+    assert client_b.delete(f'/api/tenders/{tender_id}').status_code == 403
+
+    # Non-admin cannot post historical L1 awards
+    award_payload = {
+        'authority': 'Kanyakumari DCMPU',
+        'district': 'Kanyakumari',
+        'route_name': 'TOWN II',
+        'route_distance_km': 42,
+        'diesel_price_at_bid': 94.5,
+        'awarded_l1_rate_per_trip': 2100,
+        'awarded_year': 2025,
+    }
+    assert client_a.post('/api/tenders/awards', json=award_payload).status_code == 401
+    stats_resp = client_a.get('/api/tenders/awards/stats')
+    assert stats_resp.status_code == 200
+    assert stats_resp.get_json()['award_count'] == 0
+
+    # User A can delete their own tender
+    assert client_a.delete(f'/api/tenders/{tender_id}').status_code == 200

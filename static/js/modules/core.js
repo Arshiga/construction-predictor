@@ -569,6 +569,7 @@ function switchToTab(tabId) {
     if (tabId === 'history') loadHistory();
     if (tabId === 'analytics') loadAnalytics();
     if (tabId === 'material-calc' && typeof initMaterialCalc === 'function') initMaterialCalc();
+    if (tabId === 'transport-tender' && typeof loadSavedTenders === 'function') loadSavedTenders();
 }
 
 

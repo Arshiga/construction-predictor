@@ -391,7 +391,7 @@ def govt_estimate():
     project_type = data.get('project_type', 'commercial')
 
     # Determine work type from keywords if not specified
-    work_name = data.get('work_name', '').lower()
+    work_name = str(data.get('work_name', '')).lower()
     if not work_type or work_type == 'building':
         if any(kw in work_name for kw in ['road', 'highway', 'path', 'street', 'lane', 'pavement']):
             work_type = 'road'
@@ -401,6 +401,32 @@ def govt_estimate():
             work_type = 'bridge'
         else:
             work_type = 'building'
+
+    # Validate numeric dimensions for the selected work_type
+    dim_errors = []
+    if work_type == 'road':
+        for fld, mx in [('road_length_m', 500000), ('road_width_m', 100)]:
+            if fld in data and data[fld] is not None:
+                err = validate_positive_number(data[fld], fld, min_val=0, max_val=mx)
+                if err:
+                    dim_errors.append(err)
+    elif work_type == 'drain':
+        for fld, mx in [('drain_length_m', 500000), ('drain_width_m', 50), ('drain_depth_m', 20)]:
+            if fld in data and data[fld] is not None:
+                err = validate_positive_number(data[fld], fld, min_val=0, max_val=mx)
+                if err:
+                    dim_errors.append(err)
+    else:
+        if 'total_area_sqft' in data and data['total_area_sqft'] is not None:
+            err = validate_positive_number(data['total_area_sqft'], 'total_area_sqft', min_val=0, max_val=10000000)
+            if err:
+                dim_errors.append(err)
+        if 'num_floors' in data and data['num_floors'] is not None:
+            err = validate_positive_number(data['num_floors'], 'num_floors', min_val=0, max_val=200)
+            if err:
+                dim_errors.append(err)
+    if dim_errors:
+        return jsonify({'error': 'Validation failed', 'details': dim_errors}), 400
 
     try:
         if work_type == 'building':
@@ -595,6 +621,47 @@ def submit_feedback(prediction_id):
     logger.info(f"Feedback submitted for prediction {prediction_id}: useful={data['is_useful']}")
 
     return jsonify(feedback.to_dict()), 201
+
+
+@bp.route('/<int:prediction_id>', methods=['DELETE'])
+def delete_prediction(prediction_id):
+    """Delete a single prediction owned by the current user or guest session."""
+    prediction = db.session.get(Prediction, prediction_id)
+    if not prediction:
+        return jsonify({'error': 'Prediction not found'}), 404
+    if not _can_access_prediction(prediction):
+        return jsonify({'error': 'Forbidden'}), 403
+
+    Feedback.query.filter_by(prediction_id=prediction.id).delete()
+    db.session.delete(prediction)
+    db.session.commit()
+    return jsonify({'success': True}), 200
+
+
+@bp.route('/history', methods=['DELETE'])
+def clear_prediction_history():
+    """Clear prediction history scoped strictly to the current user or guest session."""
+    user = get_current_user()
+    if user:
+        preds = Prediction.query.filter_by(user_id=user.id).all()
+    else:
+        guest_ids = session.get('guest_prediction_ids', [])
+        if not guest_ids:
+            return jsonify({'deleted': 0}), 200
+        preds = Prediction.query.filter(
+            Prediction.id.in_(guest_ids),
+            Prediction.user_id.is_(None),
+        ).all()
+
+    pred_ids = [p.id for p in preds]
+    if pred_ids:
+        Feedback.query.filter(Feedback.prediction_id.in_(pred_ids)).delete(synchronize_session=False)
+        Prediction.query.filter(Prediction.id.in_(pred_ids)).delete(synchronize_session=False)
+        db.session.commit()
+    if not user:
+        session.pop('guest_prediction_ids', None)
+
+    return jsonify({'deleted': len(pred_ids)}), 200
 
 
 @bp.route('/<int:prediction_id>/feedback', methods=['GET'])
