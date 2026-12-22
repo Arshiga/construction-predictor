@@ -8,7 +8,7 @@ API endpoints for Transport & Service Rate-Contract Tenders:
 import json
 import logging
 import os
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, jsonify, request, send_file, session
 import pandas as pd
 from app import db, limiter
 from app.ml.predictor import DomainRouter
@@ -24,8 +24,9 @@ from app.models.database import (
 from app.routes.admin import admin_required
 from app.routes.auth import get_current_user, is_admin_session, login_required
 from app.services.auditor import audit_tender
+from app.services.pdf_generator import pdf_generator
 from app.services.tender_parsers import (
-    extract_text_from_pdf,
+    extract_pdf_bundle,
     parse_boq_excel,
     parse_boq_metadata_dict,
     parse_portal_metadata,
@@ -127,18 +128,25 @@ def parse_and_audit_tender():
             boq_parsed_file = None
 
         pdf_file = request.files.get('pdf_file')
+        pdf_extraction_meta = None
         if pdf_file and pdf_file.filename:
             pdf_bytes, err = _read_uploaded_file(pdf_file, ALLOWED_PDF_EXTS)
             if err:
                 return jsonify({'error': err}), 400
             try:
-                extracted = extract_text_from_pdf(pdf_bytes)
-                pdf_text = f"{pdf_text}\n{extracted}".strip()
+                bundle = extract_pdf_bundle(pdf_bytes)
+                pdf_extraction_meta = {
+                    'page_count': bundle['page_count'],
+                    'extraction_quality': bundle['extraction_quality'],
+                    'warning': bundle['warning'],
+                }
+                pdf_text = f"{pdf_text}\n{bundle['text']}".strip()
             except Exception as exc:
                 logger.warning("PDF parse error: %s", exc)
                 return jsonify({'error': 'Could not extract text from PDF file.'}), 400
     if request.is_json:
         boq_parsed_file = None
+        pdf_extraction_meta = None
 
     portal = parse_portal_metadata(portal_raw)
     boq = boq_parsed_file if boq_parsed_file is not None else parse_boq_metadata_dict(boq_raw)
@@ -239,6 +247,10 @@ def parse_and_audit_tender():
         'tender': tender.to_dict(),
         'portal': portal,
         'boq': boq,
+        'pdf_extraction': pdf_extraction_meta or {
+            'extraction_quality': pdf.get('extraction_quality', 'OK'),
+            'warning': pdf.get('extraction_warning'),
+        },
         'financials': financial_payload,
         'requirements': pdf.get('requirements', []),
         'penalties': pdf.get('penalties', []),
@@ -355,6 +367,55 @@ def delete_tender(tender_id: int):
     db.session.delete(tender)
     db.session.commit()
     return jsonify({'success': True}), 200
+
+
+@bp.route('/<int:tender_id>/export/pdf', methods=['GET'])
+def export_tender_pdf(tender_id: int):
+    """Export a Transport Rate-Contract Tender Audit & Bid Report as PDF."""
+    tender = db.session.get(Tender, tender_id)
+    if not tender:
+        return jsonify({'error': 'Tender not found'}), 404
+    if not _can_access_tender(tender):
+        return jsonify({'error': 'Forbidden'}), 403
+
+    fin = tender.financials.to_dict() if tender.financials else {}
+    boq = tender.boq_metadata or {}
+    op = tender.route_inputs[-1].to_dict() if tender.route_inputs else {}
+    pricing = domain_router.route_and_predict(
+        tender.tender_type,
+        {
+            'operational_inputs': op,
+            'financials': fin,
+            'boq_metadata': boq,
+            'contract_duration_years': tender.contract_duration_years or 2.0,
+            'extension_max_pct': tender.extension_max_pct or 25.0,
+        },
+    )
+
+    user = get_current_user()
+    company_name = (
+        request.args.get('company_name', '').strip()[:120]
+        or (user.company_name if user and user.company_name else 'Construction Cost Predictor')
+    )
+    contact_info = request.args.get('contact_info', '').strip()[:200]
+
+    pdf_buffer = pdf_generator.generate_transport_tender_report(
+        {
+            'tender': tender.to_dict(),
+            'financials': fin,
+            'pricing': pricing,
+            'discrepancies': [d.to_dict() for d in tender.discrepancies],
+            'penalties': [p.to_dict() for p in tender.penalties],
+        },
+        company_name=company_name,
+        contact_info=contact_info,
+    )
+    return send_file(
+        pdf_buffer,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=f"tender_audit_bid_report_{tender_id}.pdf",
+    )
 
 
 @bp.route('/awards/stats', methods=['GET'])

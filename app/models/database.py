@@ -622,3 +622,15 @@ class HistoricalTransportAward(db.Model):
     awarded_year = db.Column(db.Integer, nullable=False)
     num_bidders = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)
+
+
+class PasswordResetToken(db.Model):
+    """Single-use expiring tokens for user password resets."""
+    __tablename__ = 'password_reset_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, default=utcnow)

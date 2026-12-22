@@ -5,6 +5,7 @@ Generates professional PDF reports with charts and branding
 
 from io import BytesIO
 from datetime import datetime
+from xml.sax.saxutils import escape as xml_escape
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -522,6 +523,174 @@ class PDFReportGenerator:
         elements.append(Paragraph(footer_text, self.styles['Footer']))
 
         return elements
+
+    def generate_transport_tender_report(self, bundle: dict, company_name: str = 'Construction Cost Predictor', contact_info: str = '') -> BytesIO:
+        """Generate a professional PDF audit & bid analysis report for Transport Rate-Contract tenders."""
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(
+            buffer,
+            pagesize=A4,
+            rightMargin=40,
+            leftMargin=40,
+            topMargin=40,
+            bottomMargin=40,
+        )
+        elements = []
+        tender = bundle.get('tender') or {}
+        fin = bundle.get('financials') or {}
+        pricing = bundle.get('pricing') or {}
+        discrepancies = bundle.get('discrepancies') or []
+        penalties = bundle.get('penalties') or []
+
+        def fmt_inr(val):
+            if val is None:
+                return 'N/A'
+            return f"Rs. {float(val):,.2f}"
+
+        elements.append(Paragraph(xml_escape(company_name or 'Construction Cost Predictor'), self.styles['CompanyName']))
+        if contact_info:
+            elements.append(Paragraph(xml_escape(contact_info), self.styles['ContactInfo']))
+        elements.append(Spacer(1, 6))
+        elements.append(Paragraph("Transport Rate-Contract Tender Audit &amp; Bid Report", self.styles['MainTitle']))
+        elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor('#1e3a5f'), spaceAfter=10))
+
+        # 1. Tender Metadata & Financial Summary
+        elements.append(Paragraph("1. Extracted Tender &amp; Financial Snapshot", self.styles['SectionTitle']))
+        meta_rows = [
+            ['Title', xml_escape(str(tender.get('title') or 'N/A'))],
+            ['Contract / Ref No.', xml_escape(str(tender.get('contract_no') or tender.get('tender_ref_no') or 'N/A'))],
+            ['Authority', xml_escape(str(tender.get('inviting_authority') or 'N/A'))],
+            ['Location / Pincode', xml_escape(f"{tender.get('location') or 'N/A'} ({tender.get('pincode') or 'N/A'})")],
+            ['Portal Tender Value (Ceiling)', fmt_inr(fin.get('tender_value_inr'))],
+            ['EMD / Security Deposit', f"{fmt_inr(fin.get('emd_amount_inr'))} / {fmt_inr(fin.get('security_deposit_inr'))}"],
+            ['SD Refund Hold / Interest', f"{fin.get('sd_refund_hold_months') or 6} months post-audit / 0%"],
+        ]
+        t_meta = Table(meta_rows, colWidths=[180, 330])
+        t_meta.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#f4f6f9')),
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#dce3ec')),
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('PADDING', (0, 0), (-1, -1), 6),
+        ]))
+        elements.append(t_meta)
+        elements.append(Spacer(1, 10))
+
+        # 2. Pricing & Sensitivity
+        elements.append(Paragraph("2. Bottom-Up Pricing &amp; Department Ceiling Sensitivity", self.styles['SectionTitle']))
+        if pricing.get('status') == 'OK':
+            tiers = pricing.get('recommended_bid_tiers_inr') or {}
+            price_rows = [
+                ['Metric', 'Rate per Trip (INR)'],
+                ['Break-Even OPEX', fmt_inr(pricing.get('break_even_rate_per_trip_inr'))],
+                ['Risk-Adjusted Break-Even', fmt_inr(pricing.get('risk_adjusted_break_even_inr'))],
+                ['Low Margin Bid (+5%)', fmt_inr(tiers.get('low_margin_bid'))],
+                ['Fair Margin Bid', fmt_inr(tiers.get('fair_margin_bid'))],
+                ['Safe Margin Bid (+18%)', fmt_inr(tiers.get('safe_margin_bid'))],
+            ]
+            t_price = Table(price_rows, colWidths=[260, 250])
+            t_price.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3a5f')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#dce3ec')),
+                ('FONTSIZE', (0, 0), (-1, -1), 9),
+                ('PADDING', (0, 0), (-1, -1), 6),
+            ]))
+            elements.append(t_price)
+        else:
+            missing = ', '.join(pricing.get('missing_required_inputs') or [])
+            elements.append(Paragraph(
+                f"<b>Guardrail Active ({xml_escape(str(pricing.get('confidence') or 'LOW'))}):</b> "
+                f"Missing required route inputs: {xml_escape(missing or 'unspecified')}.",
+                self.styles['Normal'],
+            ))
+        elements.append(Spacer(1, 8))
+
+        implied = pricing.get('implied_department_rate') or {}
+        sens = implied.get('sensitivity') or []
+        if sens:
+            sens_rows = [['Trip Assumption', 'Total Trips', 'Implied Dept Rate']]
+            for s in sens:
+                sens_rows.append([
+                    xml_escape(str(s.get('assumption') or '')),
+                    str(s.get('total_contract_trips') or ''),
+                    fmt_inr(s.get('implied_rate_per_trip_inr')),
+                ])
+            t_sens = Table(sens_rows, colWidths=[260, 100, 150])
+            t_sens.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2d5a87')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#dce3ec')),
+                ('FONTSIZE', (0, 0), (-1, -1), 8.5),
+                ('PADDING', (0, 0), (-1, -1), 5),
+            ]))
+            elements.append(t_sens)
+            elements.append(Spacer(1, 10))
+
+        # 3. Working Capital Cash Flow
+        wc = pricing.get('working_capital_summary') or {}
+        if wc:
+            elements.append(Paragraph("3. Working-Capital Lockup Summary", self.styles['SectionTitle']))
+            wc_rows = [
+                ['EMD at Bid', fmt_inr(wc.get('emd_at_bid_inr'))],
+                ['SD Balance Due (15 Days)', fmt_inr(wc.get('sd_balance_due_within_15_days_inr'))],
+                ['Total Locked SD (0% Interest)', fmt_inr(wc.get('sd_total_required_inr'))],
+                ['Stamps + Indemnity + Assoc. Fee', fmt_inr(wc.get('stamp_and_membership_fees_inr'))],
+                ['Total Estimated Upfront Cash Needed', fmt_inr(wc.get('total_estimated_upfront_working_capital_inr'))],
+            ]
+            t_wc = Table(wc_rows, colWidths=[280, 230])
+            t_wc.setStyle(TableStyle([
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#dce3ec')),
+                ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
+                ('FONTSIZE', (0, 0), (-1, -1), 9),
+                ('PADDING', (0, 0), (-1, -1), 5),
+            ]))
+            elements.append(t_wc)
+            elements.append(Spacer(1, 10))
+
+        # 4. Discrepancies & Pre-Bid Questions
+        elements.append(Paragraph(f"4. Cross-Source Discrepancies &amp; Pre-Bid Questions ({len(discrepancies)})", self.styles['SectionTitle']))
+        for idx, d in enumerate(discrepancies, start=1):
+            elements.append(Paragraph(
+                f"<b>{idx}. [{xml_escape(str(d.get('severity', '')))}] {xml_escape(str(d.get('title', '')))}</b><br/>"
+                f"{xml_escape(str(d.get('description', '')))}<br/>"
+                f"<i>Pre-Bid Question:</i> {xml_escape(str(d.get('pre_bid_question', '')))}",
+                self.styles['Normal'],
+            ))
+            elements.append(Spacer(1, 5))
+
+        if penalties:
+            elements.append(Spacer(1, 8))
+            elements.append(Paragraph(f"5. Penalty &amp; Termination Schedule ({len(penalties)})", self.styles['SectionTitle']))
+            pen_rows = [['Clause', 'Event', 'Fine / Consequence']]
+            for p in penalties[:20]:
+                conseq = fmt_inr(p.get('fixed_fine_inr')) if p.get('fixed_fine_inr') is not None else ''
+                if p.get('multiplier_basis'):
+                    conseq = f"{conseq} {p.get('multiplier_basis')}".strip()
+                if p.get('triggers_cancellation'):
+                    conseq = f"{conseq} [Cancel/SD Forfeit]".strip()
+                pen_rows.append([
+                    xml_escape(str(p.get('clause_ref') or '')),
+                    xml_escape(str(p.get('event_name') or '')),
+                    xml_escape(conseq or 'See clause'),
+                ])
+            t_pen = Table(pen_rows, colWidths=[95, 220, 195])
+            t_pen.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e3a5f')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#dce3ec')),
+                ('FONTSIZE', (0, 0), (-1, -1), 8),
+                ('PADDING', (0, 0), (-1, -1), 4),
+            ]))
+            elements.append(t_pen)
+
+        elements.extend(self._create_footer(f"TENDER-{tender.get('id') or 'NEW'}"))
+        doc.build(elements)
+        buffer.seek(0)
+        return buffer
 
 
 # Singleton instance

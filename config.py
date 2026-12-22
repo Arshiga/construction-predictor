@@ -31,6 +31,8 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
     SESSION_COOKIE_SECURE = IS_PRODUCTION
+    WTF_CSRF_ENABLED = os.environ.get('WTF_CSRF_ENABLED', 'true').lower() == 'true'
+    WTF_CSRF_TIME_LIMIT = 3600
 
     # CORS allowed origins (comma-separated)
     ALLOWED_ORIGINS = os.environ.get('ALLOWED_ORIGINS', '').strip()

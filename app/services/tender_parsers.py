@@ -352,8 +352,31 @@ def parse_boq_metadata_dict(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def extract_text_from_pdf(file_bytes: bytes) -> str:
-    """Extract Unicode Tamil + English text from PDF bytes using pypdf."""
+def assess_pdf_text_quality(text: str) -> Dict[str, Any]:
+    """
+    Detect scanned/image-only PDFs or legacy non-Unicode Tamil font encodings
+    (e.g., Bamini/TAB/TAM glyphs that extract as Latin-extended noise like 'Šäபை').
+    """
+    cleaned = (text or '').strip()
+    if len(cleaned) < 40:
+        return {
+            'extraction_quality': 'EMPTY_SCANNED_PDF',
+            'warning': 'Uploaded PDF yielded very little selectable text (likely scanned image). Paste clean Tamil/English OCR text below for accurate clause audit.',
+        }
+
+    tamil_chars = len(re.findall(r'[\u0B80-\u0BFF]', cleaned))
+    garbled_chars = len(re.findall(r'[ŠšŽžŒœŸÀ-ÖØ-öø-ÿƒ†‡•‰‹›™]', cleaned))
+    if garbled_chars >= 15 and garbled_chars > tamil_chars * 0.25:
+        return {
+            'extraction_quality': 'LEGACY_FONT_GARBLED',
+            'warning': 'PDF appears to use a legacy non-Unicode Tamil font or noisy OCR glyphs. Some Tamil clauses may not match unless clean Unicode/OCR text is pasted.',
+        }
+
+    return {'extraction_quality': 'OK', 'warning': None}
+
+
+def extract_pdf_bundle(file_bytes: bytes) -> Dict[str, Any]:
+    """Extract Unicode Tamil + English text from PDF bytes plus quality diagnostics."""
     from pypdf import PdfReader
 
     reader = PdfReader(io.BytesIO(file_bytes))
@@ -361,7 +384,19 @@ def extract_text_from_pdf(file_bytes: bytes) -> str:
     for idx, page in enumerate(reader.pages, start=1):
         txt = page.extract_text() or ''
         pages.append(f"--- Page {idx} ---\n{unicodedata.normalize('NFC', txt)}")
-    return '\n'.join(pages)
+    combined = '\n'.join(pages)
+    quality = assess_pdf_text_quality(combined)
+    return {
+        'text': combined,
+        'page_count': len(reader.pages),
+        'extraction_quality': quality['extraction_quality'],
+        'warning': quality['warning'],
+    }
+
+
+def extract_text_from_pdf(file_bytes: bytes) -> str:
+    """Extract Unicode Tamil + English text from PDF bytes using pypdf."""
+    return extract_pdf_bundle(file_bytes)['text']
 
 
 def parse_tender_pdf_text(raw_text: str) -> Dict[str, Any]:
@@ -497,9 +532,12 @@ def parse_tender_pdf_text(raw_text: str) -> Dict[str, Any]:
 
     # Penalty Schedule extraction
     penalties = _extract_penalties(text)
+    quality = assess_pdf_text_quality(text)
 
     return {
         'source': 'pdf',
+        'extraction_quality': quality['extraction_quality'],
+        'extraction_warning': quality['warning'],
         'contract_duration_years': duration_years,
         'extension_max_pct': extension_max_pct,
         'emd_amounts_found': emd_mentions,
