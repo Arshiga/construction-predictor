@@ -5,6 +5,7 @@ from app.ml.predictor import DomainRouter
 from app.ml.transport_predictor import TransportRatePredictor
 from app.services.auditor import audit_tender
 from app.services.tender_parsers import (
+    assess_pdf_text_quality,
     parse_boq_excel,
     parse_portal_metadata,
     parse_tender_pdf_text,
@@ -307,5 +308,18 @@ def test_tenders_api_parse_price_and_isolation(tmp_path):
     assert stats_resp.status_code == 200
     assert stats_resp.get_json()['award_count'] == 0
 
-    # User A can delete their own tender
+    # User A can export branded Audit PDF and delete their own tender
+    pdf_resp = client_a.get(f'/api/tenders/{tender_id}/export/pdf?company_name=Alpha+Logistics')
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.mimetype == 'application/pdf'
+    assert pdf_resp.data.startswith(b'%PDF-')
+    assert client_b.get(f'/api/tenders/{tender_id}/export/pdf').status_code == 403
+
     assert client_a.delete(f'/api/tenders/{tender_id}').status_code == 200
+
+
+def test_pdf_quality_detector_flags_scanned_and_legacy_tamil_fonts():
+    assert assess_pdf_text_quality('   ')['extraction_quality'] == 'EMPTY_SCANNED_PDF'
+    garbled = 'ŠäபைனÜ ‚…¶ : ஒÜபÛதÜ®ãˆ 2026-2028 Š€ேயாக வ‰ÚதடÝ ¤†Ü‚டÜபØட'
+    assert assess_pdf_text_quality(garbled)['extraction_quality'] == 'LEGACY_FONT_GARBLED'
+    assert assess_pdf_text_quality(SAMPLE_TAMIL_ENGLISH_PDF_TEXT)['extraction_quality'] == 'OK'

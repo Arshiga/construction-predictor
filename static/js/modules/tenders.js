@@ -180,6 +180,13 @@ function renderTenderAnalysisResult(data) {
     const portal = data.portal || {};
     const boq = data.boq || {};
     const fin = data.financials || {};
+    const pdfExt = data.pdf_extraction || {};
+    const pdfWarnHtml = pdfExt.warning
+        ? `<div class="tt-guardrail-box" style="grid-column:1 / -1; margin-top:4px;"><strong><i class="fas fa-file-pdf"></i> PDF Quality Notice (${escapeHtml(pdfExt.extraction_quality)}):</strong> ${escapeHtml(pdfExt.warning)}</div>`
+        : '';
+    const multiBoqRows = (boq.items && boq.items.length > 1)
+        ? `<div style="grid-column:1 / -1;"><h4>BOQ Route Items (${boq.items.length}) ${provenanceBadge('Extracted')}</h4><table class="tt-table"><thead><tr><th>Sl.</th><th>Description</th><th>Code</th><th>Qty</th><th>Units</th></tr></thead><tbody>${boq.items.map(it => `<tr><td>${escapeHtml(it.sl_no || '')}</td><td>${escapeHtml(it.description || '')}</td><td>${escapeHtml(it.item_code || '')}</td><td>${escapeHtml(it.quantity ?? '')}</td><td>${escapeHtml(it.units || '')}</td></tr>`).join('')}</tbody></table></div>`
+        : '';
     if (summaryEl) {
         summaryEl.innerHTML = `
             <div class="tt-kv"><span>Title ${provenanceBadge('Extracted')}</span><strong>${escapeHtml(portal.title || boq.name_of_work || 'N/A')}</strong></div>
@@ -188,6 +195,8 @@ function renderTenderAnalysisResult(data) {
             <div class="tt-kv"><span>BOQ Target Unit ${provenanceBadge('Extracted')}</span><strong>${escapeHtml((boq.primary_quantity ?? 1) + ' ' + (boq.primary_units || 'Trip Basis'))}</strong></div>
             <div class="tt-kv"><span>EMD / Security Deposit ${provenanceBadge('Extracted')}</span><strong>EMD: ${fin.emd_amount_inr ? formatCurrency(fin.emd_amount_inr) : 'N/A'} / SD: ${fin.security_deposit_inr ? formatCurrency(fin.security_deposit_inr) : 'N/A'}</strong></div>
             <div class="tt-kv"><span>Audit Flags ${provenanceBadge('Derived')}</span><strong>${Number(data.audit?.high_severity_count || 0)} HIGH, ${Number(data.audit?.medium_severity_count || 0)} MEDIUM</strong></div>
+            ${pdfWarnHtml}
+            ${multiBoqRows}
         `;
     }
 
@@ -211,6 +220,14 @@ async function copyPreBidQuestions() {
     } catch (e) {
         alert(text);
     }
+}
+
+function downloadTenderPdf() {
+    if (!activeTenderId) {
+        alert('Analyze a tender first.');
+        return;
+    }
+    window.open(`${API_BASE}/tenders/${Number(activeTenderId)}/export/pdf`, '_blank');
 }
 
 function downloadTenderSummary() {
@@ -449,8 +466,11 @@ function renderDiscrepanciesSection(audit) {
                 <button type="button" class="btn btn-sm btn-secondary" onclick="copyPreBidQuestions()">
                     <i class="fas fa-copy"></i> Copy Pre-Bid Questions
                 </button>
-                <button type="button" class="btn btn-sm btn-primary" onclick="downloadTenderSummary()">
-                    <i class="fas fa-download"></i> Export Report (.txt)
+                <button type="button" class="btn btn-sm btn-secondary" onclick="downloadTenderSummary()">
+                    <i class="fas fa-file-alt"></i> Export (.txt)
+                </button>
+                <button type="button" class="btn btn-sm btn-primary" onclick="downloadTenderPdf()">
+                    <i class="fas fa-file-pdf"></i> Export Audit PDF
                 </button>
             </div>
         </div>

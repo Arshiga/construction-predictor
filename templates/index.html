@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Government Construction Cost Predictor - For Contractors</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
     <script src="{{ url_for('static', filename='js/translations.js') }}"></script>
 </head>
 <body>
@@ -2167,8 +2167,10 @@
                     <div class="auth-tabs">
                         <button type="button" class="auth-tab-btn active" id="auth-tab-login" onclick="switchAuthTab('login')">Sign In</button>
                         <button type="button" class="auth-tab-btn" id="auth-tab-register" onclick="switchAuthTab('register')">Create Account</button>
+                        <button type="button" class="auth-tab-btn" id="auth-tab-forgot" onclick="switchAuthTab('forgot')">Reset Password</button>
                     </div>
                     <div id="auth-error-msg" class="auth-error-msg hidden"></div>
+                    <div id="auth-success-msg" class="hidden" style="background:#e8f8ef; color:#1e8449; padding:10px 12px; border-radius:8px; font-size:13px; margin-bottom:14px;"></div>
                     <div id="auth-register-fields" class="hidden">
                         <div class="form-group">
                             <label for="auth-full-name"><i class="fas fa-user"></i> Full Name</label>
@@ -2179,13 +2181,26 @@
                             <input type="text" id="auth-company-name" placeholder="e.g., Kumar Infra Contractors" maxlength="200">
                         </div>
                     </div>
-                    <div class="form-group">
+                    <div id="auth-email-group" class="form-group">
                         <label for="auth-email"><i class="fas fa-envelope"></i> Email Address</label>
                         <input type="email" id="auth-email" placeholder="you@company.com" required maxlength="255">
                     </div>
-                    <div class="form-group">
+                    <div id="auth-password-group" class="form-group">
                         <label for="auth-password"><i class="fas fa-lock"></i> Password</label>
                         <input type="password" id="auth-password" placeholder="Minimum 8 characters" required minlength="8" maxlength="128">
+                    </div>
+                    <div id="auth-reset-fields" class="hidden">
+                        <div class="form-group">
+                            <label for="auth-reset-token"><i class="fas fa-key"></i> Reset Token</label>
+                            <input type="text" id="auth-reset-token" placeholder="Paste reset token">
+                        </div>
+                        <div class="form-group">
+                            <label for="auth-new-password"><i class="fas fa-lock"></i> New Password</label>
+                            <input type="password" id="auth-new-password" placeholder="Minimum 8 characters" minlength="8" maxlength="128">
+                        </div>
+                    </div>
+                    <div id="auth-forgot-link-wrap" style="text-align:right; margin-top:-6px;">
+                        <button type="button" onclick="switchAuthTab('forgot')" style="background:none; border:none; color:#2d5a87; font-size:12px; cursor:pointer; text-decoration:underline;">Forgot password?</button>
                     </div>
                 </div>
                 <div class="modal-footer">

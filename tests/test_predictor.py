@@ -3,11 +3,11 @@ from app.ml.predictor import CostDelayPredictor
 from app.models.database import Project, User
 
 
-def _make_test_app(tmp_path):
+def _make_test_app(tmp_path, csrf_enabled=False):
     return create_app(config_overrides={
         'SQLALCHEMY_DATABASE_URI': f"sqlite:///{tmp_path / 'test.db'}",
         'TESTING': True,
-        'WTF_CSRF_ENABLED': False,
+        'WTF_CSRF_ENABLED': csrf_enabled,
     })
 
 
@@ -241,3 +241,53 @@ def test_govt_estimate_validation_and_history_delete(tmp_path):
     assert clr.status_code == 200
     assert clr.get_json()['deleted'] == 1
     assert client_a.get('/api/predictions/history').get_json() == []
+
+
+def test_csrf_enforced_and_password_reset_flow(tmp_path):
+    # Verify CSRF blocks mutating API calls when token is omitted
+    csrf_app = _make_test_app(tmp_path, csrf_enabled=True)
+    csrf_client = csrf_app.test_client()
+    blocked = csrf_client.post('/api/auth/register', json={
+        'email': 'nocsrf@contractors.in',
+        'password': 'StrongPassword123',
+        'full_name': 'No CSRF',
+    })
+    assert blocked.status_code == 400
+    assert 'CSRF' in blocked.get_json()['error']
+
+    # Verify password reset flow end-to-end
+    app = _make_test_app(tmp_path, csrf_enabled=False)
+    client = app.test_client()
+    assert client.post('/api/auth/register', json={
+        'email': 'resetme@contractors.in',
+        'password': 'OldPassword123',
+        'full_name': 'Reset User',
+    }).status_code == 201
+
+    forgot = client.post('/api/auth/forgot-password', json={'email': 'resetme@contractors.in'})
+    assert forgot.status_code == 200
+    token = forgot.get_json()['dev_reset_token']
+    assert token
+
+    reset = client.post('/api/auth/reset-password', json={
+        'token': token,
+        'new_password': 'NewStrongPassword456',
+    })
+    assert reset.status_code == 200
+
+    # Token is single-use
+    reuse = client.post('/api/auth/reset-password', json={
+        'token': token,
+        'new_password': 'AnotherPassword789',
+    })
+    assert reuse.status_code == 400
+
+    # Old password fails, new password succeeds
+    assert client.post('/api/auth/login', json={
+        'email': 'resetme@contractors.in',
+        'password': 'OldPassword123',
+    }).status_code == 401
+    assert client.post('/api/auth/login', json={
+        'email': 'resetme@contractors.in',
+        'password': 'NewStrongPassword456',
+    }).status_code == 200

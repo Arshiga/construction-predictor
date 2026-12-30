@@ -1,288 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Feedback Dashboard - Admin</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --primary-color: #1e3a5f;
-            --primary-light: #2d5a87;
-            --secondary-color: #4a90a4;
-            --accent-color: #f39c12;
-            --success-color: #27ae60;
-            --danger-color: #e74c3c;
-            --text-color: #333;
-            --text-light: #666;
-            --bg-color: #f5f7fa;
-            --card-bg: #ffffff;
-            --border-color: #e0e0e0;
-            --shadow: 0 4px 6px rgba(0,0,0,0.07);
-            --shadow-lg: 0 10px 25px rgba(0,0,0,0.1);
-        }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            background: var(--bg-color);
-            color: var(--text-color);
-            line-height: 1.6;
-            min-height: 100vh;
-        }
-
-        /* Top Bar */
-        .topbar {
-            background: linear-gradient(135deg, var(--primary-color), var(--primary-light));
-            color: white;
-            padding: 15px 30px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            box-shadow: var(--shadow);
-        }
-        .topbar-left {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-        .topbar-left h1 {
-            font-size: 1.3rem;
-            font-weight: 700;
-        }
-        .topbar-left .badge {
-            background: rgba(255,255,255,0.2);
-            padding: 3px 10px;
-            border-radius: 12px;
-            font-size: 0.75rem;
-        }
-        .topbar-actions {
-            display: flex;
-            gap: 10px;
-        }
-        .topbar-actions a, .topbar-actions button {
-            padding: 8px 16px;
-            border-radius: 8px;
-            text-decoration: none;
-            font-size: 0.85rem;
-            cursor: pointer;
-            border: 1px solid rgba(255,255,255,0.3);
-            background: transparent;
-            color: white;
-            transition: background 0.3s;
-        }
-        .topbar-actions a:hover, .topbar-actions button:hover {
-            background: rgba(255,255,255,0.15);
-        }
-
-        .container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 25px 20px;
-        }
-
-        /* Stats Cards */
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 15px;
-            margin-bottom: 25px;
-        }
-        .stat-card {
-            background: var(--card-bg);
-            border-radius: 12px;
-            padding: 20px;
-            box-shadow: var(--shadow);
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-        .stat-card .stat-icon {
-            width: 50px;
-            height: 50px;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.2rem;
-        }
-        .stat-icon.total { background: #e8f0fe; color: var(--primary-color); }
-        .stat-icon.useful { background: #e8f8ef; color: var(--success-color); }
-        .stat-icon.not-useful { background: #fde8e8; color: var(--danger-color); }
-        .stat-icon.comments { background: #fef3e2; color: var(--accent-color); }
-        .stat-card .stat-info h3 {
-            font-size: 1.5rem;
-            font-weight: 700;
-            line-height: 1.2;
-        }
-        .stat-card .stat-info p {
-            font-size: 0.8rem;
-            color: var(--text-light);
-        }
-
-        /* Satisfaction Bar */
-        .satisfaction-bar {
-            background: var(--card-bg);
-            border-radius: 12px;
-            padding: 18px 20px;
-            box-shadow: var(--shadow);
-            margin-bottom: 25px;
-        }
-        .satisfaction-bar .label {
-            font-size: 0.85rem;
-            font-weight: 600;
-            margin-bottom: 8px;
-            display: flex;
-            justify-content: space-between;
-        }
-        .bar-track {
-            height: 10px;
-            background: #fde8e8;
-            border-radius: 5px;
-            overflow: hidden;
-        }
-        .bar-fill {
-            height: 100%;
-            background: linear-gradient(90deg, var(--success-color), #2ecc71);
-            border-radius: 5px;
-            transition: width 0.8s ease;
-        }
-
-        /* Filter Bar */
-        .filter-bar {
-            display: flex;
-            gap: 10px;
-            margin-bottom: 20px;
-            flex-wrap: wrap;
-            align-items: center;
-        }
-        .filter-btn {
-            padding: 8px 16px;
-            border: 2px solid var(--border-color);
-            border-radius: 8px;
-            background: var(--card-bg);
-            cursor: pointer;
-            font-size: 0.85rem;
-            transition: all 0.3s;
-            color: var(--text-light);
-        }
-        .filter-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
-        .filter-btn.active {
-            background: var(--primary-color);
-            color: white;
-            border-color: var(--primary-color);
-        }
-
-        /* Feedback List */
-        .feedback-list {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        }
-        .feedback-card {
-            background: var(--card-bg);
-            border-radius: 12px;
-            padding: 20px;
-            box-shadow: var(--shadow);
-            border-left: 4px solid var(--border-color);
-            transition: transform 0.2s;
-        }
-        .feedback-card:hover { transform: translateY(-1px); }
-        .feedback-card.useful { border-left-color: var(--success-color); }
-        .feedback-card.not-useful { border-left-color: var(--danger-color); }
-        .feedback-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            margin-bottom: 10px;
-        }
-        .feedback-meta {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        .feedback-badge {
-            padding: 4px 10px;
-            border-radius: 6px;
-            font-size: 0.75rem;
-            font-weight: 600;
-        }
-        .feedback-badge.useful { background: #e8f8ef; color: var(--success-color); }
-        .feedback-badge.not-useful { background: #fde8e8; color: var(--danger-color); }
-        .feedback-id {
-            font-size: 0.8rem;
-            color: var(--text-light);
-        }
-        .feedback-date {
-            font-size: 0.8rem;
-            color: var(--text-light);
-        }
-        .feedback-comment {
-            background: var(--bg-color);
-            padding: 12px 15px;
-            border-radius: 8px;
-            font-size: 0.9rem;
-            margin: 10px 0;
-            color: #444;
-            font-style: italic;
-        }
-        .feedback-prediction {
-            display: flex;
-            gap: 20px;
-            flex-wrap: wrap;
-            font-size: 0.82rem;
-            color: var(--text-light);
-            padding-top: 10px;
-            border-top: 1px solid var(--border-color);
-        }
-        .feedback-prediction span {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-        }
-        .delete-btn {
-            background: none;
-            border: none;
-            color: #ccc;
-            cursor: pointer;
-            font-size: 0.9rem;
-            padding: 5px;
-            transition: color 0.3s;
-        }
-        .delete-btn:hover { color: var(--danger-color); }
-
-        /* Empty State */
-        .empty-state {
-            text-align: center;
-            padding: 60px 20px;
-            color: var(--text-light);
-        }
-        .empty-state i {
-            font-size: 3rem;
-            margin-bottom: 15px;
-            opacity: 0.3;
-        }
-        .empty-state h3 {
-            margin-bottom: 5px;
-            color: #999;
-        }
-
-        /* Loading */
-        .loading {
-            text-align: center;
-            padding: 40px;
-            color: var(--text-light);
-        }
-        .loading i { margin-right: 8px; }
-
-        /* Responsive */
-        @media (max-width: 600px) {
-            .topbar { flex-direction: column; gap: 10px; text-align: center; }
-            .stats-grid { grid-template-columns: repeat(2, 1fr); }
-            .feedback-prediction { flex-direction: column; gap: 5px; }
-            .filter-bar { justify-content: center; }
-        }
-    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
 </head>
 <body>
     <div class="topbar">
@@ -475,11 +199,18 @@
             renderFeedbacks(filtered);
         }
 
+        function getCsrfToken() {
+            return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        }
+
         async function deleteFeedback(id) {
             if (!confirm('Delete this feedback?')) return;
 
             try {
-                const res = await fetch(`/admin/api/feedbacks/${id}`, { method: 'DELETE' });
+                const res = await fetch(`/admin/api/feedbacks/${id}`, {
+                    method: 'DELETE',
+                    headers: { 'X-CSRFToken': getCsrfToken() }
+                });
                 if (res.ok) {
                     loadData(); // Reload everything
                 } else {
@@ -491,7 +222,10 @@
         }
 
         async function handleLogout() {
-            await fetch('/admin/logout', { method: 'POST' });
+            await fetch('/admin/logout', {
+                method: 'POST',
+                headers: { 'X-CSRFToken': getCsrfToken() }
+            });
             window.location.href = '/admin/login';
         }
 

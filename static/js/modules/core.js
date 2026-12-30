@@ -101,26 +101,56 @@ function closeAuthModal() {
 }
 
 function switchAuthTab(mode) {
-    authModalMode = mode === 'register' ? 'register' : 'login';
+    const allowed = ['login', 'register', 'forgot', 'reset'];
+    authModalMode = allowed.includes(mode) ? mode : 'login';
+
     const loginTab = document.getElementById('auth-tab-login');
     const regTab = document.getElementById('auth-tab-register');
+    const forgotTab = document.getElementById('auth-tab-forgot');
     const regFields = document.getElementById('auth-register-fields');
+    const emailGroup = document.getElementById('auth-email-group');
+    const passGroup = document.getElementById('auth-password-group');
+    const resetFields = document.getElementById('auth-reset-fields');
+    const forgotLinkWrap = document.getElementById('auth-forgot-link-wrap');
     const submitBtn = document.getElementById('auth-submit-btn');
     const titleEl = document.getElementById('auth-modal-title');
     const fullNameInput = document.getElementById('auth-full-name');
+    const emailInput = document.getElementById('auth-email');
+    const passwordInput = document.getElementById('auth-password');
+    const resetTokenInput = document.getElementById('auth-reset-token');
+    const newPasswordInput = document.getElementById('auth-new-password');
+    const errEl = document.getElementById('auth-error-msg');
+    const okEl = document.getElementById('auth-success-msg');
+
+    errEl?.classList.add('hidden');
+    okEl?.classList.add('hidden');
+
+    loginTab?.classList.toggle('active', authModalMode === 'login');
+    regTab?.classList.toggle('active', authModalMode === 'register');
+    forgotTab?.classList.toggle('active', authModalMode === 'forgot' || authModalMode === 'reset');
+
+    regFields?.classList.toggle('hidden', authModalMode !== 'register');
+    emailGroup?.classList.toggle('hidden', authModalMode === 'reset');
+    passGroup?.classList.toggle('hidden', authModalMode === 'forgot' || authModalMode === 'reset');
+    resetFields?.classList.toggle('hidden', authModalMode !== 'reset');
+    forgotLinkWrap?.classList.toggle('hidden', authModalMode !== 'login');
+
+    if (fullNameInput) fullNameInput.required = authModalMode === 'register';
+    if (emailInput) emailInput.required = authModalMode !== 'reset';
+    if (passwordInput) passwordInput.required = authModalMode === 'login' || authModalMode === 'register';
+    if (resetTokenInput) resetTokenInput.required = authModalMode === 'reset';
+    if (newPasswordInput) newPasswordInput.required = authModalMode === 'reset';
 
     if (authModalMode === 'register') {
-        loginTab?.classList.remove('active');
-        regTab?.classList.add('active');
-        regFields?.classList.remove('hidden');
-        if (fullNameInput) fullNameInput.required = true;
         if (submitBtn) submitBtn.textContent = 'Create Account';
         if (titleEl) titleEl.innerHTML = '<i class="fas fa-user-plus"></i> Create Contractor Account';
+    } else if (authModalMode === 'forgot') {
+        if (submitBtn) submitBtn.textContent = 'Request Reset Token';
+        if (titleEl) titleEl.innerHTML = '<i class="fas fa-key"></i> Reset Password';
+    } else if (authModalMode === 'reset') {
+        if (submitBtn) submitBtn.textContent = 'Update Password';
+        if (titleEl) titleEl.innerHTML = '<i class="fas fa-key"></i> Set New Password';
     } else {
-        loginTab?.classList.add('active');
-        regTab?.classList.remove('active');
-        regFields?.classList.add('hidden');
-        if (fullNameInput) fullNameInput.required = false;
         if (submitBtn) submitBtn.textContent = 'Sign In';
         if (titleEl) titleEl.innerHTML = '<i class="fas fa-user-shield"></i> Sign In to Your Workspace';
     }
@@ -129,20 +159,72 @@ function switchAuthTab(mode) {
 async function handleAuthSubmit(event) {
     event.preventDefault();
     const errEl = document.getElementById('auth-error-msg');
+    const okEl = document.getElementById('auth-success-msg');
     const submitBtn = document.getElementById('auth-submit-btn');
-    const email = document.getElementById('auth-email').value.trim();
-    const password = document.getElementById('auth-password').value;
-
-    const payload = { email, password };
-    if (authModalMode === 'register') {
-        payload.full_name = document.getElementById('auth-full-name').value.trim();
-        payload.company_name = document.getElementById('auth-company-name').value.trim();
-    }
 
     if (errEl) errEl.classList.add('hidden');
+    if (okEl) okEl.classList.add('hidden');
     if (submitBtn) submitBtn.disabled = true;
 
     try {
+        if (authModalMode === 'forgot') {
+            const email = document.getElementById('auth-email').value.trim();
+            const res = await fetch(`${API_BASE}/auth/forgot-password`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                if (errEl) {
+                    errEl.textContent = data.error || 'Could not request reset';
+                    errEl.classList.remove('hidden');
+                }
+                return;
+            }
+            switchAuthTab('reset');
+            if (data.dev_reset_token) {
+                document.getElementById('auth-reset-token').value = data.dev_reset_token;
+            }
+            if (okEl) {
+                okEl.textContent = data.message || 'Check your email for the reset token.';
+                okEl.classList.remove('hidden');
+            }
+            return;
+        }
+
+        if (authModalMode === 'reset') {
+            const token = document.getElementById('auth-reset-token').value.trim();
+            const new_password = document.getElementById('auth-new-password').value;
+            const res = await fetch(`${API_BASE}/auth/reset-password`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token, new_password }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                if (errEl) {
+                    errEl.textContent = data.error || 'Reset failed';
+                    errEl.classList.remove('hidden');
+                }
+                return;
+            }
+            switchAuthTab('login');
+            if (okEl) {
+                okEl.textContent = data.message || 'Password updated. Sign in below.';
+                okEl.classList.remove('hidden');
+            }
+            return;
+        }
+
+        const email = document.getElementById('auth-email').value.trim();
+        const password = document.getElementById('auth-password').value;
+        const payload = { email, password };
+        if (authModalMode === 'register') {
+            payload.full_name = document.getElementById('auth-full-name').value.trim();
+            payload.company_name = document.getElementById('auth-company-name').value.trim();
+        }
+
         const res = await fetch(`${API_BASE}/auth/${authModalMode}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -163,6 +245,7 @@ async function handleAuthSubmit(event) {
         if (document.getElementById('projects')?.classList.contains('active')) loadProjects();
         if (document.getElementById('history')?.classList.contains('active')) loadHistory();
         if (document.getElementById('live-rates')?.classList.contains('active')) loadRatesForRegion();
+        if (document.getElementById('transport-tender')?.classList.contains('active') && typeof loadSavedTenders === 'function') loadSavedTenders();
     } catch (e) {
         if (errEl) {
             errEl.textContent = 'Connection error. Please try again.';
